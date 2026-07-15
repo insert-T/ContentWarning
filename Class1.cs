@@ -10,7 +10,7 @@ namespace ContentWarning
     {
         public static ManualLogSource logger = BepInEx.Logging.Logger.CreateLogSource("INSERT.CC");
         public static GameObject gameObject;
-        public static Harmony harmony;
+        private static Harmony harmony;
 
         public void Awake()
         {
@@ -18,9 +18,11 @@ namespace ContentWarning
 
             try
             {
-                harmony = new Harmony("ins.insert.insightware");
-                harmony.PatchAll();
-                Logger.LogInfo("Harmony patches applied");
+                // Инициализируем Harmony для денежных патчей
+                harmony = new Harmony("ins.insert.insightware.moneyhacks");
+
+                // НЕ ПАТЧИМ ВСЕ! Только те что нужны
+                // Патчи будут включаться по нажатию кнопок
 
                 gameObject = new GameObject("ContentWarningObject");
                 DontDestroyOnLoad(gameObject);

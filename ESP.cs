@@ -1,154 +1,525 @@
-﻿using UnityEngine;
+﻿using Content.Manager;
 using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
 
 namespace ContentWarning
 {
-    public class RGBAColor
+    public static class ESPRenderer
     {
-        public float r, g, b, a;
-        public RGBAColor(Color color) { r = color.r; g = color.g; b = color.b; a = color.a; }
-        public RGBAColor(float r, float g, float b, float a) { this.r = r; this.g = g; this.b = b; this.a = a; }
-        public Color GetColor() { return new Color(r, g, b, a); }
-    }
+        // ----- Settings -----
+        private const float HeadOffset = 2.0f;
+        private const float MaxRenderDistance = 150f;
 
-    public static class VisualUtil
-    {
-        // Перегрузка с цветом
-        public static void DrawString(Vector2 position, string label, RGBAColor color, bool centered = true, bool alignMiddle = false)
+        // Colors
+        // Colors - используем стандартный Color
+        private static readonly RGBAColor PlayerColor = new RGBAColor(180, 0, 255, 1f);
+        private static readonly RGBAColor MonsterColor = new RGBAColor(255, 0, 0, 1f);
+        private static readonly RGBAColor TriggerColor = new RGBAColor(0, 255, 255, 1f);
+        private static readonly RGBAColor ItemColor = new RGBAColor(255, 255, 0, 1f);
+        private static readonly RGBAColor FlashlightColor = new RGBAColor(255, 230, 120, 1f);
+        private static readonly RGBAColor DefibColor = new RGBAColor(0, 255, 0, 1f);
+        private static readonly RGBAColor ShockStickColor = new RGBAColor(255, 140, 0, 1f);
+        private static readonly RGBAColor VideoCameraColor = new RGBAColor(90, 160, 255, 1f);
+        private static readonly RGBAColor RescueHookColor = new RGBAColor(90, 160, 255, 1f);
+
+        // Cache for special items
+        private static float specialItemsTimer;
+        private const float SpecialItemsInterval = 1.5f;
+        private static Flashlight[] flashlights = Array.Empty<Flashlight>();
+        private static Defib[] defibs = Array.Empty<Defib>();
+        private static ShockStick[] shockSticks = Array.Empty<ShockStick>();
+        private static VideoCamera[] videoCameras = Array.Empty<VideoCamera>();
+        private static RescueHook[] rescueHooks = Array.Empty<RescueHook>();
+
+        private static Camera cachedCamera;
+        private static Player localPlayer;
+
+        // Style for small font
+        private static GUIStyle smallLabelStyle;
+
+        private static GUIStyle GetSmallLabelStyle()
+        {
+            if (smallLabelStyle == null)
+            {
+                smallLabelStyle = new GUIStyle(GUI.skin.label);
+                smallLabelStyle.fontSize = 10;
+                smallLabelStyle.fontStyle = FontStyle.Bold;
+                smallLabelStyle.alignment = TextAnchor.UpperCenter;
+            }
+            return smallLabelStyle;
+        }
+
+
+        private static void DrawString(Vector2 position, string label, Color color, bool centered = true)
         {
             Color oldColor = GUI.color;
-            GUI.color = color.GetColor();
-            DrawStringInternal(position, label, centered);
+            GUI.color = color;
+
+            GUIContent content = new GUIContent(label);
+            Vector2 size = GUI.skin.label.CalcSize(content);
+            Vector2 upperLeft = centered ? position - size / 2f : position;
+            GUI.Label(new Rect(upperLeft, size), content);
+
             GUI.color = oldColor;
         }
 
-        // Перегрузка без цвета (используется в Render.cs)
-        public static void DrawString(Vector2 position, string label, bool centered = true, bool alignMiddle = false)
+        // ==========================================
+        // ===== MONSTER AGGRESSION INFO =====
+        // ==========================================
+
+        private static string GetMonsterAggroInfo(Bot bot)
         {
-            DrawStringInternal(position, label, centered);
+            if (bot == null) return "";
+
+            try
+            {
+                Player target = bot.targetPlayer;
+
+                if (target == null)
+                {
+                    FieldInfo targetField = typeof(Bot).GetField("targetPlayer",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (targetField != null)
+                    {
+                        target = targetField.GetValue(bot) as Player;
+                    }
+                }
+
+                bool aggro = bot.aggro;
+                bool attacking = bot.attacking;
+                float suspicion = bot.suspicionValue;
+
+                if (target == null && !aggro && suspicion <= 0.1f)
+                {
+                    return "";
+                }
+
+                string targetName = "Unknown";
+
+                if (target != null)
+                {
+                    if (target == Player.localPlayer)
+                    {
+                        targetName = "YOU";
+                    }
+                    else
+                    {
+                        targetName = GetPlayerName(target);
+                    }
+                }
+
+                string status = "";
+
+                if (attacking)
+                {
+                    status = $"ATTACKING -> {targetName}";
+                }
+                else if (aggro)
+                {
+                    status = $"AGGRO -> {targetName}";
+                }
+                else if (suspicion > 0.5f)
+                {
+                    status = $"SUSPICIOUS -> {targetName}";
+                }
+                else if (suspicion > 0.1f)
+                {
+                    status = $"WATCHING -> {targetName}";
+                }
+                else if (target != null)
+                {
+                    status = $"TARGET -> {targetName}";
+                }
+
+                if (target != null)
+                {
+                    Vector3 botPos = GetBotCenter(bot);
+                    Vector3 targetPos = GetPlayerCenter(target);
+                    float dist = Vector3.Distance(botPos, targetPos);
+                    status += $" [{dist:F0}m]";
+                }
+
+                return status;
+            }
+            catch
+            {
+                return "";
+            }
         }
 
-        private static void DrawStringInternal(Vector2 position, string label, bool centered)
+
+        private static Vector3 GetPlayerCenter(Player player)
         {
-            var content = new GUIContent(label);
-            var size = GUI.skin.label.CalcSize(content);
-            var upperLeft = centered ? position - size / 2f : position;
-            GUI.Label(new Rect(upperLeft, size), content);
+            if (player == null) return Vector3.zero;
+
+            try
+            {
+                MethodInfo centerMethod = typeof(Player).GetMethod("Center",
+                    BindingFlags.Public | BindingFlags.Instance);
+
+                if (centerMethod != null)
+                {
+                    return (Vector3)centerMethod.Invoke(player, null);
+                }
+
+                return player.transform.position + Vector3.up * 1f;
+            }
+            catch
+            {
+                return player.transform.position;
+            }
         }
-    }
 
-    public static class ESP
-    {
-        private static Player[] players;
-        private static Bot[] bots;
-        private static ItemInstance[] items;
-        private static PlayerController[] triggers;
-        private static Camera cam;
-        private static float updateTime = 0f;
-        private static float updateInterval = 1f;
 
-        private static RGBAColor purpleColor = new RGBAColor(180f, 0f, 255f, 1f);
-        private static RGBAColor redColor = new RGBAColor(255f, 0f, 0f, 1f);
-        private static RGBAColor yellowColor = new RGBAColor(255f, 255f, 0f, 1f);
-        private static RGBAColor cyanColor = new RGBAColor(0f, 255f, 255f, 1f);
+        private static Vector3 GetBotCenter(Bot bot)
+        {
+            if (bot == null) return Vector3.zero;
+
+            try
+            {
+                MethodInfo centerMethod = typeof(Bot).GetMethod("Center",
+                    BindingFlags.Public | BindingFlags.Instance);
+
+                if (centerMethod != null)
+                {
+                    return (Vector3)centerMethod.Invoke(bot, null);
+                }
+
+                FieldInfo centerField = typeof(Bot).GetField("centerTransform",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (centerField != null)
+                {
+                    Transform centerTransform = centerField.GetValue(bot) as Transform;
+                    if (centerTransform != null)
+                    {
+                        return centerTransform.position;
+                    }
+                }
+
+                return bot.transform.position + Vector3.up * 1f;
+            }
+            catch
+            {
+                return bot.transform.position;
+            }
+        }
+
+        private static Color GetMonsterColor(Bot bot)
+        {
+            if (bot == null) return Color.red;
+
+            try
+            {
+                if (bot.attacking)
+                    return Color.red;
+                else if (bot.aggro)
+                    return new Color(1f, 0.3f, 0f);
+                else if (bot.suspicionValue > 0.5f)
+                    return Color.yellow;
+                else
+                    return Color.red;
+            }
+            catch
+            {
+                return Color.red;
+            }
+        }
+
+        // ==========================================
+        // ===== MAIN METHODS =====
+        // ==========================================
 
         public static void Update()
         {
-            updateTime += Time.deltaTime;
-            if (updateTime >= updateInterval)
+            if (cachedCamera == null)
             {
-                cam = Camera.main;
-                players = UnityEngine.Object.FindObjectsOfType<Player>();
-                bots = UnityEngine.Object.FindObjectsOfType<Bot>();
-                items = UnityEngine.Object.FindObjectsOfType<ItemInstance>();
-                triggers = UnityEngine.Object.FindObjectsOfType<PlayerController>();
-                updateTime = 0f;
+                cachedCamera = Camera.main;
+            }
+
+            localPlayer = Player.localPlayer;
+
+            specialItemsTimer += Time.deltaTime;
+            if (specialItemsTimer >= SpecialItemsInterval)
+            {
+                specialItemsTimer = 0f;
+                flashlights = UnityEngine.Object.FindObjectsOfType<Flashlight>();
+                defibs = UnityEngine.Object.FindObjectsOfType<Defib>();
+                shockSticks = UnityEngine.Object.FindObjectsOfType<ShockStick>();
+                videoCameras = UnityEngine.Object.FindObjectsOfType<VideoCamera>();
+                rescueHooks = UnityEngine.Object.FindObjectsOfType<RescueHook>();
             }
         }
 
-        public static void Render(bool espPlayers, bool espMonsters, bool espItems, bool espTriggers)
+        public static void Render(bool showPlayers, bool showMonsters, bool showItems, bool showTriggers, bool showAggro)
         {
-            if (cam == null) return;
-
-            if (espPlayers && players != null)
+            if (cachedCamera == null)
             {
-                foreach (Player player in players)
+                cachedCamera = Camera.main;
+                if (cachedCamera == null) return;
+            }
+
+            var manager = GameObjectManager.Instance;
+            if (manager == null) return;
+
+            if (showPlayers) RenderPlayers(manager.players);
+            if (showMonsters) RenderMonsters(manager.monsters, showAggro);
+            if (showTriggers) RenderTriggers();
+            if (showItems) RenderItems();
+        }
+
+        // ==========================================
+        // ===== RENDER PLAYERS =====
+        // ==========================================
+
+        private static void RenderPlayers(List<Player> players)
+        {
+            foreach (Player player in players)
+            {
+                if (player == null || player == Player.localPlayer) continue;
+
+                Vector3 headPos = player.HeadPosition();
+                if (!TryProjectToScreen(headPos, out Vector2 screenPos, out float distance)) continue;
+
+                string playerName = GetPlayerName(player);
+                string label = $"{playerName} [{distance:F1}m]";
+                VisualUtil.DrawString(screenPos, label, PlayerColor, true, true);
+            }
+        }
+
+        /// <summary>
+        /// Получить имя игрока через Photon
+        /// </summary>
+        private static string GetPlayerName(Player player)
+        {
+            if (player == null) return "Unknown";
+
+            try
+            {
+                if (player.refs != null && player.refs.view != null && player.refs.view.Controller != null)
                 {
-                    if (player == null || player == Player.localPlayer) continue;
-                    Vector3 headPos = player.HeadPosition();
-                    Vector3 screenPos = cam.WorldToScreenPoint(headPos);
-                    if (screenPos.z > 0)
+                    string photonName = player.refs.view.Controller.NickName;
+                    if (!string.IsNullOrEmpty(photonName))
                     {
-                        screenPos.y = Screen.height - screenPos.y;
-                        float distance = Vector3.Distance(cam.transform.position, player.transform.position);
-                        string playerName = player.name ?? "Player";
-                        string label = $"{playerName} [{distance:F1}m]";
-                        VisualUtil.DrawString(screenPos, label, purpleColor, true, true);
+                        return photonName;
                     }
                 }
             }
+            catch { }
 
-            if (espMonsters && bots != null)
+            string name = player.name;
+            if (name.Contains("(Clone)"))
             {
-                foreach (Bot bot in bots)
-                {
-                    if (bot == null) continue;
-                    Vector3 headPos = bot.transform.position + Vector3.up * 2.0f;
-                    Vector3 screenPos = cam.WorldToScreenPoint(headPos);
-                    if (screenPos.z > 0)
-                    {
-                        screenPos.y = Screen.height - screenPos.y;
-                        float distance = Vector3.Distance(cam.transform.position, bot.transform.position);
-                        string label = $"Monster [{distance:F1}m]";
-                        VisualUtil.DrawString(screenPos, label, redColor, true, true);
-                    }
-                }
+                name = name.Replace("(Clone)", "").Trim();
             }
 
-            if (espItems && items != null)
+            if (string.IsNullOrEmpty(name) || name == "Player")
             {
-                foreach (ItemInstance item in items)
+                return $"Player_{player.GetHashCode()}";
+            }
+
+            return name;
+        }
+
+        // ==========================================
+        // ===== RENDER MONSTERS (WITH AGGRESSION) =====
+        // ==========================================
+
+        private static string[] monsterNames = new string[]
+{
+    "AnglerMimic",
+    "BarnacleBall",
+    "BigSlap",
+    "Bombs",
+    "Dog",
+    "Ear",
+    "EyeGuy",
+    "Flicker",
+    "Ghost",
+    "Jelly",
+    "Knifo",
+    "Larva",
+    "MimicInfiltrator",
+    "Mouthe",
+    "Slurper",
+    "Snatcho",
+    "Spider",
+    "Snail",
+    "Toolkit_Fan",
+    "Toolkit_Hammer",
+    "Toolkit_Iron",
+    "Toolkit_Vaccuum",
+    "Toolkit_Whisk",
+    "Toolkit_Wisk",
+    "Weeping",
+    "Zombe"
+};
+
+        private static void RenderMonsters(List<Bot> monsters, bool showAggro)
+        {
+            foreach (Bot monster in monsters)
+            {
+                if (monster == null) continue;
+
+                Vector3 headPos = monster.transform.position + Vector3.up * HeadOffset;
+                if (!TryProjectToScreen(headPos, out Vector2 screenPos, out float distance)) continue;
+
+                // Получаем имя монстра из списка
+                string monsterName = GetMonsterDisplayName(monster);
+
+                Color mainColor = GetMonsterColor(monster);
+
+                string label = $"{monsterName} [{distance:F1}m]";
+                DrawString(screenPos, label, mainColor, true);
+
+                if (showAggro)
                 {
-                    if (item == null) continue;
-                    Vector3 screenPos = cam.WorldToScreenPoint(item.transform.position);
-                    if (screenPos.z > 0)
+                    string aggroInfo = GetMonsterAggroInfo(monster);
+
+                    if (!string.IsNullOrEmpty(aggroInfo))
                     {
-                        screenPos.y = Screen.height - screenPos.y;
-                        float distance = Vector3.Distance(cam.transform.position, item.transform.position);
+                        Vector2 aggroPos = screenPos;
+                        aggroPos.y += 18f;
 
-                        // Получаем название предмета
-                        string itemName = item.name ?? "Item";
-                        // Убираем "(Clone)" из названия если есть
-                        if (itemName.Contains("(Clone)"))
-                        {
-                            itemName = itemName.Replace("(Clone)", "").Trim();
-                        }
+                        Color aggroColor = Color.white;
+                        if (monster.attacking)
+                            aggroColor = Color.red;
+                        else if (monster.aggro)
+                            aggroColor = new Color(1f, 0.5f, 0f);
+                        else if (monster.suspicionValue > 0.5f)
+                            aggroColor = Color.yellow;
+                        else
+                            aggroColor = new Color(0.7f, 0.7f, 0.7f);
 
-                        string label = $"{itemName} [{distance:F1}m]";
-                        GUI.color = Color.yellow;
-                        GUI.Label(new Rect(screenPos.x - 75, screenPos.y - 10, 150, 20), label);
+                        GUIStyle smallStyle = GetSmallLabelStyle();
+                        GUI.color = aggroColor;
+
+                        GUIContent content = new GUIContent(aggroInfo);
+                        Vector2 size = smallStyle.CalcSize(content);
+                        Vector2 upperLeft = new Vector2(aggroPos.x - size.x / 2f, aggroPos.y);
+                        GUI.Label(new Rect(upperLeft, size), content, smallStyle);
                         GUI.color = Color.white;
                     }
                 }
             }
+        }
 
+        // ==========================================
+        // ===== GET MONSTER DISPLAY NAME =====
+        // ==========================================
 
-            if (espTriggers && triggers != null)
+        private static string GetMonsterDisplayName(Bot monster)
+        {
+            if (monster == null) return "Unknown";
+
+            string rawName = monster.name;
+
+            // Убираем (Clone) если есть
+            if (rawName.Contains("(Clone)"))
             {
-                foreach (PlayerController trigger in triggers)
+                rawName = rawName.Replace("(Clone)", "").Trim();
+            }
+
+            // Проверяем по списку известных имен
+            foreach (string knownName in monsterNames)
+            {
+                if (rawName.Contains(knownName) || rawName == knownName)
                 {
-                    if (trigger == null) continue;
-                    Vector3 headPos = trigger.transform.position + Vector3.up * 2.0f;
-                    Vector3 screenPos = cam.WorldToScreenPoint(headPos);
-                    if (screenPos.z > 0)
-                    {
-                        screenPos.y = Screen.height - screenPos.y;
-                        float distance = Vector3.Distance(cam.transform.position, trigger.transform.position);
-                        string label = $"Trigger [{distance:F1}m]";
-                        VisualUtil.DrawString(screenPos, label, cyanColor, true, true);
-                    }
+                    return knownName;
                 }
             }
+
+            // Если не найден в списке - возвращаем как есть
+            return rawName;
+        }
+
+        // ==========================================
+        // ===== RENDER TRIGGERS =====
+        // ==========================================
+
+        private static void RenderTriggers()
+        {
+            foreach (var trigger in UnityEngine.Object.FindObjectsOfType<PlayerController>())
+            {
+                if (trigger == null) continue;
+
+                Vector3 headPos = trigger.transform.position + Vector3.up * HeadOffset;
+                if (!TryProjectToScreen(headPos, out Vector2 screenPos, out float distance)) continue;
+
+                string label = $"Trigger [{distance:F1}m]";
+                VisualUtil.DrawString(screenPos, label, TriggerColor, true, true);
+            }
+        }
+
+        // ==========================================
+        // ===== RENDER ITEMS =====
+        // ==========================================
+
+        private static void RenderItems()
+        {
+            var manager = GameObjectManager.Instance;
+
+            foreach (ItemInstance item in manager.items)
+            {
+                if (item == null) continue;
+                if (!TryProjectToScreen(item.transform.position, out Vector2 screenPos, out float distance)) continue;
+
+                string itemName = CleanName(item.name);
+                string label = $"{itemName} [{distance:F1}m]";
+                VisualUtil.DrawString(screenPos, label, ItemColor, true, true);
+            }
+
+            DrawTypedGroup(flashlights, "Flashlight", FlashlightColor);
+            DrawTypedGroup(defibs, "Defibrillator", DefibColor);
+            DrawTypedGroup(shockSticks, "Shock Stick", ShockStickColor);
+            DrawTypedGroup(videoCameras, "Video Camera", VideoCameraColor);
+            DrawTypedGroup(rescueHooks, "Rescue Hook", RescueHookColor);
+        }
+
+        private static void DrawTypedGroup<T>(T[] objects, string label, RGBAColor color) where T : MonoBehaviour
+        {
+            if (objects == null) return;
+
+            foreach (T obj in objects)
+            {
+                if (obj == null) continue;
+                if (!TryProjectToScreen(obj.transform.position, out Vector2 screenPos, out float distance)) continue;
+
+                VisualUtil.DrawString(screenPos, $"{label} [{distance:F1}m]", color, true, true);
+            }
+        }
+
+        // ==========================================
+        // ===== HELPER METHODS =====
+        // ==========================================
+
+        private static string CleanName(string rawName)
+        {
+            if (string.IsNullOrEmpty(rawName)) return "Item";
+            return rawName.Contains("(Clone)") ? rawName.Replace("(Clone)", "").Trim() : rawName;
+        }
+
+        private static bool TryProjectToScreen(Vector3 worldPos, out Vector2 screenPos, out float distance)
+        {
+            screenPos = default;
+            distance = Vector3.Distance(cachedCamera.transform.position, worldPos);
+
+            if (distance > MaxRenderDistance)
+            {
+                return false;
+            }
+
+            Vector3 projected = cachedCamera.WorldToScreenPoint(worldPos);
+            if (projected.z <= 0f)
+            {
+                return false;
+            }
+
+            screenPos = new Vector2(projected.x, Screen.height - projected.y);
+            return true;
         }
     }
 }

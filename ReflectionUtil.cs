@@ -17,6 +17,56 @@ namespace ContentWarning.Util
         private const BindingFlags staticProp = ReflectionUtil<R>.privateStatic | BindingFlags.GetProperty;
         private const BindingFlags staticMethod = ReflectionUtil<R>.privateStatic | BindingFlags.InvokeMethod;
 
+
+        // Добавить в класс ReflectionUtil<R>
+
+        private void InvokeVoid(string methodName, BindingFlags flags, params object[] args)
+        {
+            try
+            {
+                MethodInfo[] methods = this.type.GetMethods(flags);
+
+                // Ищем метод с правильным именем и количеством параметров
+                methods = Array.FindAll(methods, method1 => method1.Name == methodName && method1.GetParameters().Length == args.Length);
+                MethodInfo method = Array.Find(methods, method1 =>
+                {
+                    ParameterInfo[] parameters = method1.GetParameters();
+                    for (int i = 0; i < parameters.Length; i++)
+                    {
+                        // Проверяем типы параметров, обрабатывая null
+                        if (args[i] == null)
+                        {
+                            // Если параметр null, пропускаем проверку типа
+                            continue;
+                        }
+                        if (parameters[i].ParameterType != args[i].GetType()) return false;
+                    }
+                    return true;
+                });
+
+                if (method != null)
+                {
+                    method.Invoke(this.@object, args);
+                }
+                else
+                {
+                    MainController.logger.LogWarning($"Method '{methodName}' not found with specified parameters");
+                }
+            }
+            catch (Exception ex)
+            {
+                MainController.logger.LogError($"InvokeVoid error: {ex.Message}");
+            }
+        }
+
+        // Публичный метод для вызова
+        public ReflectionUtil<R> InvokeVoid(string methodName, bool isStatic = false, params object[] args)
+        {
+            BindingFlags flags = isStatic ? ReflectionUtil<R>.privateStatic : ReflectionUtil<R>.privateInst;
+            this.InvokeVoid(methodName, flags, args);
+            return this;
+        }
+
         private R @object { get; }
         private Type type { get; }
 
@@ -83,6 +133,8 @@ namespace ContentWarning.Util
         public ReflectionUtil<R> Invoke(string methodName, bool isStatic = false, params object[] args) => this.Invoke<R>(methodName, isStatic, args)?.Reflect();
         public ReflectionUtil<R> Invoke(string methodName, params object[] args) => this.Invoke<R>(methodName, args: args)?.Reflect();
     }
+
+
 
     public static class ReflectorExtensions
     {

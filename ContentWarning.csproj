@@ -76,6 +76,10 @@
     <Reference Include="UnityEngine">
       <HintPath>F:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\UnityEngine.dll</HintPath>
     </Reference>
+    <Reference Include="UnityEngine.AnimationModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>H:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\UnityEngine.AnimationModule.dll</HintPath>
+    </Reference>
     <Reference Include="UnityEngine.ClothModule">
       <HintPath>F:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\UnityEngine.ClothModule.dll</HintPath>
     </Reference>
@@ -93,6 +97,14 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>F:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath>
     </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>H:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
+    </Reference>
+    <Reference Include="Zorro.Core.Runtime, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>H:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\Zorro.Core.Runtime.dll</HintPath>
+    </Reference>
     <Reference Include="Zorro.PhotonUtility, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
       <HintPath>F:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\Zorro.PhotonUtility.dll</HintPath>
@@ -100,15 +112,24 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Class1.cs" />
+    <Compile Include="DayController.cs" />
+    <Compile Include="DivingBellController.cs" />
     <Compile Include="ESP.cs" />
     <Compile Include="GameObjectManager.cs" />
     <Compile Include="InsightwareMods.cs" />
+    <Compile Include="KBInput.cs" />
     <Compile Include="MainController.cs" />
+    <Compile Include="MoneyHack.cs" />
+    <Compile Include="NoClipController.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="ReflectionUtil.cs" />
     <Compile Include="Render.cs" />
+    <Compile Include="SceneInfo.cs" />
     <Compile Include="SUT2.cs" />
     <Compile Include="Update.cs" />
+    <Compile Include="ViewsController.cs" />
+    <Compile Include="VisorController.cs" />
+    <Compile Include="VisualUtil.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />

@@ -6,6 +6,11 @@ using UnityEngine;
 
 namespace Content.Manager
 {
+    /// <summary>
+    /// Единственный источник данных о состоянии сцены для всего мода.
+    /// Раньше Render.cs и ESP.cs независимо вызывали FindObjectsOfType на своих
+    /// таймерах — теперь все модули читают из этого кэша, сцена сканируется один раз.
+    /// </summary>
     public class GameObjectManager : MonoBehaviour
     {
         private static GameObjectManager instance;
@@ -27,7 +32,6 @@ namespace Content.Manager
         }
 
         public float collectInterval = 1f;
-        public float timeSinceLastCollect = 0f;
 
         public List<Bot> monsters = new List<Bot>();
         public List<Player> players = new List<Player>();
