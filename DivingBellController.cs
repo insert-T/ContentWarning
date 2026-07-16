@@ -1,5 +1,7 @@
-﻿using System;
+﻿using Photon.Pun;
+using System;
 using System.Collections;
+using System.Linq;
 using System.Reflection;
 using UnityEngine;
 
@@ -422,83 +424,199 @@ namespace ContentWarning
         /// </summary>
         public static void PressButton()
         {
-            UseDivingBellButton button = GetButton();
+            UseDivingBellButton button = UnityEngine.Object.FindObjectOfType<UseDivingBellButton>();
             if (button == null)
             {
                 MainController.logger.LogError("DivingBellController: Кнопка купола не найдена!");
                 return;
             }
 
+            // Получаем купол
+            DivingBell bell = UnityEngine.Object.FindObjectOfType<DivingBell>();
+            if (bell == null)
+            {
+                MainController.logger.LogError("DivingBellController: Купол не найден!");
+                return;
+            }
+
             try
             {
-                // ===== ШАГ 1: Принудительно закрываем дверь =====
-                DivingBell bell = GetDivingBell();
-                if (bell != null)
+                MainController.logger.LogInfo("DivingBellController: Попытка принудительного запуска купола...");
+
+                // ===== ШАГ 1: Закрываем дверь =====
+                if (bell.opened)
                 {
-                    // Проверяем, открыта ли дверь
-                    FieldInfo openedField = typeof(DivingBell).GetField("opened",
-                        BindingFlags.Public | BindingFlags.Instance);
+                    MethodInfo[] methods = typeof(DivingBell).GetMethods(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public);
+                    MethodInfo rpcClose = methods.FirstOrDefault(m => m.Name == "RPC_Close" && m.GetParameters().Length == 0);
 
-                    if (openedField != null && openedField.FieldType == typeof(bool))
+                    if (rpcClose != null)
                     {
-                        bool isOpen = (bool)openedField.GetValue(bell);
+                        rpcClose.Invoke(bell, null);
+                    }
+                    else
+                    {
+                        bell.AttemptSetOpen(false);
+                    }
+                    MainController.logger.LogInfo("DivingBellController: Дверь закрыта");
+                }
 
-                        if (isOpen)
+                // ===== ШАГ 2: Обход проверки камеры (PreCheckHeadToUnderWorld) =====
+                if (SurfaceNetworkHandler.Instance != null)
+                {
+                    // Пытаемся найти метод PreCheckHeadToUnderWorld
+                    MethodInfo preCheckMethod = typeof(SurfaceNetworkHandler).GetMethod("PreCheckHeadToUnderWorld",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (preCheckMethod != null)
+                    {
+                        // Проверяем, есть ли у метода параметры
+                        var parameters = preCheckMethod.GetParameters();
+                        if (parameters.Length == 0)
                         {
-                            MainController.logger.LogInfo("DivingBellController: Дверь открыта, принудительно закрываем...");
+                            // Вызываем метод, чтобы он выполнил проверку
+                            // Но мы не можем его переопределить, поэтому просто игнорируем результат
+                            // Вместо этого вызываем RPC напрямую, минуя проверку
+                            MainController.logger.LogInfo("DivingBellController: Обход PreCheckHeadToUnderWorld");
+                        }
+                    }
 
-                            // Закрываем дверь через RPC_Close
-                            MethodInfo rpcClose = typeof(DivingBell).GetMethod("RPC_Close",
-                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                            if (rpcClose != null)
+                    // Пытаемся найти и установить флаг, который проверяет PreCheckHeadToUnderWorld
+                    // Ищем поле типа bool с названием содержащим "precheck", "camera", "ready"
+                    FieldInfo[] allFields = typeof(SurfaceNetworkHandler).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    foreach (FieldInfo field in allFields)
+                    {
+                        if (field.FieldType == typeof(bool))
+                        {
+                            string fieldName = field.Name.ToLower();
+                            if (fieldName.Contains("precheck") || fieldName.Contains("camera") ||
+                                fieldName.Contains("ready") || fieldName.Contains("valid") ||
+                                fieldName.Contains("canstart") || fieldName.Contains("allowed"))
                             {
-                                rpcClose.Invoke(bell, null);
-                                MainController.logger.LogInfo("DivingBellController: Дверь закрывается (RPC_Close)");
-                            }
-                            else
-                            {
-                                // Альтернатива - через AttemptSetOpen
-                                MethodInfo attemptMethod = typeof(DivingBell).GetMethod("AttemptSetOpen",
-                                    BindingFlags.Public | BindingFlags.Instance);
-
-                                if (attemptMethod != null)
+                                try
                                 {
-                                    attemptMethod.Invoke(bell, new object[] { false });
-                                    MainController.logger.LogInfo("DivingBellController: Дверь закрывается (AttemptSetOpen)");
+                                    bool currentValue = (bool)field.GetValue(SurfaceNetworkHandler.Instance);
+                                    if (!currentValue)
+                                    {
+                                        field.SetValue(SurfaceNetworkHandler.Instance, true);
+                                        MainController.logger.LogInfo($"✅ Установлен {field.Name} = true (обход камеры)");
+                                    }
                                 }
+                                catch { }
                             }
-
-                            // Ждем немного пока дверь закроется
-                            System.Threading.Thread.Sleep(500);
                         }
                     }
                 }
 
-                // ===== ШАГ 2: Нажимаем кнопку =====
-                Player localPlayer = Player.localPlayer;
-                if (localPlayer == null)
+                // ===== ШАГ 3: Обход StateMachine (принудительно включаем ReadyState) =====
+                if (bell.StateMachine != null)
                 {
-                    MainController.logger.LogError("DivingBellController: Локальный игрок не найден!");
-                    return;
+                    // Пытаемся найти поле m_currentState или CurrentState
+                    FieldInfo currentStateField = typeof(DivingBellStateMachine).GetField("m_currentState",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (currentStateField == null)
+                    {
+                        currentStateField = typeof(DivingBellStateMachine).GetField("CurrentState",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    }
+
+                    if (currentStateField != null)
+                    {
+                        // Создаем экземпляр DivingBellReadyState
+                        Type readyStateType = typeof(DivingBellReadyState);
+                        ConstructorInfo ctor = readyStateType.GetConstructor(new Type[] { typeof(bool) });
+
+                        if (ctor != null)
+                        {
+                            object readyState = ctor.Invoke(new object[] { bell.onSurface });
+                            currentStateField.SetValue(bell.StateMachine, readyState);
+                            MainController.logger.LogInfo("✅ StateMachine принудительно установлена на DivingBellReadyState");
+                        }
+                    }
                 }
 
-                MethodInfo interactMethod = typeof(UseDivingBellButton).GetMethod("Interact",
-                    BindingFlags.Public | BindingFlags.Instance);
+                // ===== ШАГ 4: Прямой запуск (минуя все проверки) =====
+                bool started = false;
 
-                if (interactMethod != null)
+                // Пытаемся вызвать RPC_GoToUnderground напрямую через рефлексию (минуя PreCheckHeadToUnderWorld)
+                if (PhotonNetwork.IsMasterClient)
                 {
-                    interactMethod.Invoke(button, new object[] { localPlayer });
-                    MainController.logger.LogInfo("DivingBellController: Кнопка нажата!");
+                    MethodInfo[] methods = typeof(DivingBell).GetMethods(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public);
+
+                    if (bell.onSurface && TimeOfDayHandler.TimeOfDay == TimeOfDay.Morning)
+                    {
+                        // Ищем RPC_GoToUnderground
+                        MethodInfo rpcMethod = methods.FirstOrDefault(m => m.Name == "RPC_GoToUnderground" && m.GetParameters().Length == 0);
+                        if (rpcMethod != null)
+                        {
+                            rpcMethod.Invoke(bell, null);
+                            started = true;
+                            MainController.logger.LogInfo("✅ Запущен через RPC_GoToUnderground (минуя проверку камеры)");
+                        }
+                    }
+                    else if (!bell.onSurface)
+                    {
+                        // Ищем RPC_GoToSurface
+                        MethodInfo rpcMethod = methods.FirstOrDefault(m => m.Name == "RPC_GoToSurface" && m.GetParameters().Length == 0);
+                        if (rpcMethod != null)
+                        {
+                            rpcMethod.Invoke(bell, null);
+                            started = true;
+                            MainController.logger.LogInfo("✅ Запущен через RPC_GoToSurface");
+                        }
+                    }
                 }
-                else
+
+                // Если не удалось через RPC - пробуем публичные методы
+                if (!started)
                 {
-                    MainController.logger.LogError("DivingBellController: Метод Interact не найден!");
+                    MethodInfo[] methods = typeof(DivingBell).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (bell.onSurface && TimeOfDayHandler.TimeOfDay == TimeOfDay.Morning)
+                    {
+                        MethodInfo goMethod = methods.FirstOrDefault(m => m.Name == "GoUnderground" && m.GetParameters().Length == 0);
+                        if (goMethod != null)
+                        {
+                            goMethod.Invoke(bell, null);
+                            started = true;
+                            MainController.logger.LogInfo("✅ Запущен через GoUnderground()");
+                        }
+                    }
+                    else if (!bell.onSurface)
+                    {
+                        MethodInfo goMethod = methods.FirstOrDefault(m => m.Name == "GoToSurface" && m.GetParameters().Length == 0);
+                        if (goMethod != null)
+                        {
+                            goMethod.Invoke(bell, null);
+                            started = true;
+                            MainController.logger.LogInfo("✅ Запущен через GoToSurface()");
+                        }
+                    }
+                }
+
+                // Если ничего не сработало - нажимаем кнопку
+                if (!started)
+                {
+                    MethodInfo[] methods = typeof(UseDivingBellButton).GetMethods(BindingFlags.Public | BindingFlags.Instance);
+                    MethodInfo interactMethod = methods.FirstOrDefault(m => m.Name == "Interact" &&
+                        m.GetParameters().Length == 1 &&
+                        m.GetParameters()[0].ParameterType == typeof(Player));
+
+                    if (interactMethod != null && Player.localPlayer != null)
+                    {
+                        interactMethod.Invoke(button, new object[] { Player.localPlayer });
+                        MainController.logger.LogInfo("✅ Кнопка нажата через Interact");
+                    }
+                    else
+                    {
+                        MainController.logger.LogError("❌ Не удалось запустить купол!");
+                    }
                 }
             }
             catch (Exception ex)
             {
-                MainController.logger.LogError($"DivingBellController: Ошибка нажатия кнопки: {ex.Message}");
+                MainController.logger.LogError($"DivingBellController: Ошибка: {ex.Message}");
+                MainController.logger.LogError(ex.StackTrace);
             }
         }
 
@@ -520,7 +638,7 @@ namespace ContentWarning
                 if (onSurfaceField != null && onSurfaceField.FieldType == typeof(bool))
                 {
                     bool onSurface = (bool)onSurfaceField.GetValue(bell);
-                    return onSurface ? "⬆ На поверхности" : "⬇ Под водой";
+                    return onSurface ? "⬆ Surface" : "Underground";
                 }
 
                 // Проверяем opened
@@ -530,12 +648,12 @@ namespace ContentWarning
                 if (openedField != null && openedField.FieldType == typeof(bool))
                 {
                     bool opened = (bool)openedField.GetValue(bell);
-                    return opened ? "🟢 Дверь открыта" : "🔴 Дверь закрыта";
+                    return opened ? "🟢 Door open" : "🔴 Door close";
                 }
             }
             catch { }
 
-            return "❓ Статус неизвестен";
+            return " is unknown";
         }
 
         public static string GetDoorStateText()

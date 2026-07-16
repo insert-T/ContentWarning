@@ -13,11 +13,12 @@ namespace ContentWarning
         // --- Палитра ---
         public static readonly Color Background = new Color(0.11f, 0.11f, 0.13f, 0.97f);
         public static readonly Color Accent = new Color(0.42f, 0.58f, 0.68f);      // приглушённый сине-серый
+
         public static readonly Color TextHeader = new Color(0.92f, 0.92f, 0.94f);
         public static readonly Color TextMuted = new Color(0.68f, 0.68f, 0.72f);
 
-        public static readonly Color ToggleOn = new Color(0.36f, 0.62f, 0.40f);    // приглушённый зелёный
-        public static readonly Color ToggleOff = new Color(0.62f, 0.32f, 0.32f);   // приглушённый красный
+        public static readonly Color ToggleOn = new Color(0.45f, 0.75f, 0.50f);   // приглушённый зелёный
+        public static readonly Color ToggleOff = new Color(0.80f, 0.48f, 0.48f);   // приглушённый красный
 
         // --- Кэш стилей и текстур ---
         private static GUIStyle headerStyle;

@@ -2778,6 +2778,10 @@ namespace ContentWarning
 
 
         // В MainController.cs, в методе RoomWindow
+        // ==========================================
+        // ===== ROOM WINDOW (ОБНОВЛЕННЫЙ) =====
+        // ==========================================
+
         private void RoomWindow(int windowID)
         {
             // Увеличиваем ширину окна
@@ -2787,21 +2791,6 @@ namespace ContentWarning
             int playerCount = PhotonNetwork.CurrentRoom?.PlayerCount ?? 0;
             int maxPlayers = PhotonNetwork.CurrentRoom?.MaxPlayers ?? 0;
 
-            GUIStyle boxStyle = new GUIStyle(GUI.skin.box);
-            boxStyle.padding = new RectOffset(10, 10, 10, 10);
-            boxStyle.margin = new RectOffset(5, 5, 5, 5);
-
-            GUIStyle headerStyle = new GUIStyle(GUI.skin.label);
-            headerStyle.fontStyle = FontStyle.Bold;
-            headerStyle.fontSize = 14;
-            headerStyle.alignment = TextAnchor.MiddleCenter;
-
-            GUIStyle labelStyle = new GUIStyle(GUI.skin.label);
-            labelStyle.fontSize = 12;
-
-            GUIStyle buttonStyle = new GUIStyle(GUI.skin.button);
-            buttonStyle.fontSize = 12;
-
             GUILayout.BeginHorizontal();
 
             // =============================================
@@ -2810,39 +2799,31 @@ namespace ContentWarning
             GUILayout.BeginVertical(GUILayout.Width(355));
 
             // === БЛОК 1: LOBBY INFO ===
-            GUILayout.BeginVertical("box", GUILayout.Height(130));
-            GUI.color = new Color(0.3f, 0.6f, 1f);
-            GUILayout.Label(" LOBBY INFO", headerStyle);
-            GUI.color = Color.white;
-            GUILayout.Space(5);
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("Lobby Info");
+            GUILayout.Space(3);
 
             GUILayout.BeginHorizontal();
-            GUI.color = Color.cyan;
-            GUILayout.Label($" Host: {hostName}", labelStyle);
-            GUI.color = Color.white;
+            GUILayout.Label($"Host: {hostName}", UITheme.Label);
             GUILayout.FlexibleSpace();
-            GUI.color = Color.yellow;
-            GUILayout.Label($" {playerCount}/{maxPlayers}", labelStyle);
-            GUI.color = Color.white;
+            GUILayout.Label($"{playerCount}/{maxPlayers}", UITheme.Label);
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(5);
+            GUILayout.Space(3);
             GUILayout.BeginHorizontal();
             bool isMaster = PhotonNetwork.IsMasterClient;
             if (isMaster)
             {
-                GUI.color = Color.green;
-                GUILayout.Button(" You are Host", GUILayout.Height(30));
-                GUI.color = Color.white;
+                GUI.enabled = false;
+                GUILayout.Button("You are Host", GUILayout.Height(28));
+                GUI.enabled = true;
             }
             else
             {
-                GUI.color = Color.red;
-                if (GUILayout.Button("Take Host", GUILayout.Height(30)))
+                if (GUILayout.Button("Take Host", GUILayout.Height(28)))
                 {
                     TakeHost();
                 }
-                GUI.color = Color.white;
             }
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
@@ -2850,27 +2831,23 @@ namespace ContentWarning
             GUILayout.Space(5);
 
             // === БЛОК 2: GAME CONTROL ===
-            GUILayout.BeginVertical("box", GUILayout.Height(80));
-            GUI.color = new Color(0.2f, 0.8f, 0.4f);
-            GUILayout.Label("GAME CONTROL", headerStyle);
-            GUI.color = Color.white;
-            GUILayout.Space(2);
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("Game Control");
+            GUILayout.Space(3);
 
             bool isGameStarted = SurfaceNetworkHandler.HasStarted;
             if (isGameStarted)
             {
-                GUI.color = Color.gray;
-                GUILayout.Button("✅ Game Started", GUILayout.Height(30));
-                GUI.color = Color.white;
+                GUI.enabled = false;
+                GUILayout.Button("Game Started", GUILayout.Height(28));
+                GUI.enabled = true;
             }
             else
             {
-                GUI.color = new Color(0.2f, 0.8f, 0.2f);
-                if (GUILayout.Button("▶️ Start Game", GUILayout.Height(30)))
+                if (GUILayout.Button("Start Game", GUILayout.Height(28)))
                 {
                     StartGame();
                 }
-                GUI.color = Color.white;
             }
             GUILayout.EndVertical();
 
@@ -2878,15 +2855,12 @@ namespace ContentWarning
 
             // === БЛОК 3: MONEY CHANGER ===
             GUILayout.BeginVertical("box");
-            GUI.color = new Color(0.2f, 0.8f, 0.2f);
-            GUILayout.Label(" MONEY CHANGER", headerStyle);
-            GUI.color = Color.white;
+            UITheme.SectionLabel("Money Changer");
             GUILayout.Space(3);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("Money:", GUILayout.Width(50));
+            GUILayout.Label("Money:", UITheme.Label, GUILayout.Width(50));
             moneyInput = GUILayout.TextField(moneyInput, GUILayout.Height(25));
-            GUI.color = new Color(0.2f, 0.8f, 0.2f);
             if (GUILayout.Button("Add", GUILayout.Height(25), GUILayout.Width(60)))
             {
                 if (int.TryParse(moneyInput, out int moneyAmount))
@@ -2899,7 +2873,6 @@ namespace ContentWarning
                     logger.LogError("Invalid money input");
                 }
             }
-            GUI.color = Color.white;
             GUILayout.EndHorizontal();
 
             GUILayout.Space(3);
@@ -2914,18 +2887,14 @@ namespace ContentWarning
 
             // === БЛОК 4: META COINS ===
             GUILayout.BeginVertical("box");
-            GUI.color = new Color(1f, 0.8f, 0.2f);
-            GUILayout.Label("META COINS", headerStyle);
-            GUI.color = Color.white;
+            UITheme.SectionLabel("Meta Coins");
             GUILayout.Space(3);
 
             try
             {
                 int currentMC = GetCurrentMetaCoins();
                 GUILayout.BeginHorizontal();
-                GUI.color = Color.yellow;
-                GUILayout.Label($"Current: {currentMC} MC", labelStyle);
-                GUI.color = Color.white;
+                GUILayout.Label($"Current: {currentMC} MC", UITheme.Label);
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
             }
@@ -2933,7 +2902,6 @@ namespace ContentWarning
 
             GUILayout.BeginHorizontal();
             metaCoinsInput = GUILayout.TextField(metaCoinsInput, GUILayout.Height(25));
-            GUI.color = new Color(1f, 0.8f, 0.2f);
             if (GUILayout.Button("Add MC", GUILayout.Height(25), GUILayout.Width(60)))
             {
                 if (int.TryParse(metaCoinsInput, out int amount))
@@ -2945,7 +2913,6 @@ namespace ContentWarning
                     logger.LogError("Invalid Meta Coins input");
                 }
             }
-            GUI.color = Color.white;
             GUILayout.EndHorizontal();
 
             GUILayout.Space(3);
@@ -2965,51 +2932,19 @@ namespace ContentWarning
 
             // === БЛОК 5: MONEY HACKS ===
             GUILayout.BeginVertical("box");
-            GUI.color = new Color(0.8f, 0.3f, 0.8f);
-            GUILayout.Label("MONEY HACKS", headerStyle);
-            GUI.color = Color.white;
+            UITheme.SectionLabel("Money Hacks");
             GUILayout.Space(3);
 
             GUILayout.BeginHorizontal();
-            if (disableRemoveMoney)
-            {
-                GUI.color = Color.green;
-                if (GUILayout.Button("✅ No Money Lose", GUILayout.Height(25))) ToggleDisableRemoveMoney();
-            }
-            else
-            {
-                GUI.color = Color.red;
-                if (GUILayout.Button("❌ No Money Lose", GUILayout.Height(25))) ToggleDisableRemoveMoney();
-            }
-            GUI.color = Color.white;
+            disableRemoveMoney = UITheme.DrawToggleButton("No Money Lose", disableRemoveMoney, 25f);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            if (disableRemoveMC)
-            {
-                GUI.color = Color.green;
-                if (GUILayout.Button("✅ No MC Lose", GUILayout.Height(25))) ToggleDisableRemoveMC();
-            }
-            else
-            {
-                GUI.color = Color.red;
-                if (GUILayout.Button("❌ No MC Lose", GUILayout.Height(25))) ToggleDisableRemoveMC();
-            }
-            GUI.color = Color.white;
+            disableRemoveMC = UITheme.DrawToggleButton("No MC Lose", disableRemoveMC, 25f);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            if (freeShopItems)
-            {
-                GUI.color = Color.green;
-                if (GUILayout.Button("✅ Free Shop", GUILayout.Height(25))) ToggleFreeShopItems();
-            }
-            else
-            {
-                GUI.color = Color.red;
-                if (GUILayout.Button("❌ Free Shop", GUILayout.Height(25))) ToggleFreeShopItems();
-            }
-            GUI.color = Color.white;
+            freeShopItems = UITheme.DrawToggleButton("Free Shop", freeShopItems, 25f);
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
@@ -3017,9 +2952,7 @@ namespace ContentWarning
 
             // === БЛОК 6: TIME OF DAY ===
             GUILayout.BeginVertical("box");
-            GUI.color = new Color(0.3f, 0.7f, 1f);
-            GUILayout.Label("TIME OF DAY", headerStyle);
-            GUI.color = Color.white;
+            UITheme.SectionLabel("Time of Day");
             GUILayout.Space(3);
 
             try
@@ -3033,19 +2966,14 @@ namespace ContentWarning
                     else if (toggler.evening != null && toggler.evening.activeSelf)
                         currentTime = "Evening";
 
-                    GUI.color = Color.cyan;
-                    GUILayout.Label($"Current: {currentTime}", labelStyle);
-                    GUI.color = Color.white;
+                    GUILayout.Label($"Current: {currentTime}", UITheme.Label);
                 }
             }
             catch { }
 
             GUILayout.BeginHorizontal();
-            GUI.color = new Color(1f, 0.8f, 0.2f);
-            if (GUILayout.Button("Morning", GUILayout.Height(30))) SetTimeOfDay("Morning");
-            GUI.color = new Color(1f, 0.5f, 0f);
-            if (GUILayout.Button("Evening", GUILayout.Height(30))) SetTimeOfDay("Evening");
-            GUI.color = Color.white;
+            if (GUILayout.Button("Morning", GUILayout.Height(28))) SetTimeOfDay("Morning");
+            if (GUILayout.Button("Evening", GUILayout.Height(28))) SetTimeOfDay("Evening");
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
@@ -3053,12 +2981,10 @@ namespace ContentWarning
 
             // === БЛОК 7: DAYS MANAGER ===
             GUILayout.BeginVertical("box");
-            GUI.color = new Color(0.2f, 0.8f, 0.8f);
-            GUILayout.Label("DAYS MANAGER", headerStyle);
-            GUI.color = Color.white;
+            UITheme.SectionLabel("Days Manager");
             GUILayout.Space(3);
 
-            GUILayout.Label($"Current: {DayController.GetStatusText()}", labelStyle);
+            GUILayout.Label($"Current: {DayController.GetStatusText()}", UITheme.Label);
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("-1", GUILayout.Height(25), GUILayout.Width(40))) DayController.AddDaysPerQuota(-1);
@@ -3084,18 +3010,14 @@ namespace ContentWarning
             GUILayout.Space(5);
 
             // === БЛОК 8: TASK ===
-            GUILayout.BeginVertical("box", GUILayout.Height(60));
-            GUI.color = new Color(0.8f, 0.2f, 0.8f);
-            GUILayout.Label("TASK", headerStyle);
-            GUI.color = Color.white;
-            GUILayout.Space(2);
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("Task");
+            GUILayout.Space(3);
 
-            GUI.color = new Color(0.8f, 0.2f, 0.8f);
-            if (GUILayout.Button("✅ Complete Quest", GUILayout.Height(25)))
+            if (GUILayout.Button("Complete Quest", GUILayout.Height(28)))
             {
                 ViewsController.CompleteQuest();
             }
-            GUI.color = Color.white;
             GUILayout.EndVertical();
 
             GUILayout.EndVertical(); // Конец правой колонки
@@ -3107,60 +3029,45 @@ namespace ContentWarning
             // =============================================
             GUILayout.Space(5);
             GUILayout.BeginVertical("box");
-            GUI.color = new Color(0.2f, 0.6f, 1f);
-            GUILayout.Label("DIVING BELL CONTROL", headerStyle);
-            GUI.color = Color.white;
+            UITheme.SectionLabel("Diving Bell Control");
             GUILayout.Space(3);
 
             GUILayout.BeginHorizontal();
-            GUI.color = Color.cyan;
-            GUILayout.Label(DivingBellController.GetBellStatus(), labelStyle);
-            GUI.color = Color.white;
+            GUILayout.Label(DivingBellController.GetBellStatus(), UITheme.Label);
             GUILayout.FlexibleSpace();
-            GUI.color = Color.yellow;
-            GUILayout.Label($"Door: {DivingBellController.GetDoorStatus()}", labelStyle);
-            GUI.color = Color.white;
+            GUILayout.Label($"Door: {DivingBellController.GetDoorStatus()}", UITheme.Label);
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(5);
+            GUILayout.Space(3);
             GUILayout.BeginHorizontal();
 
-            GUI.color = new Color(1f, 0.5f, 0f);
-            if (GUILayout.Button("Press Button", GUILayout.Height(30)))
+            if (GUILayout.Button("Press Button", GUILayout.Height(28)))
             {
                 DivingBellController.PressButton();
             }
-            GUI.color = Color.white;
 
-            GUI.color = new Color(0.5f, 0f, 1f);
-            if (GUILayout.Button("Teleport", GUILayout.Height(30)))
+            if (GUILayout.Button("Teleport", GUILayout.Height(28)))
             {
-                DivingBellController.EmergencyTeleportToBell();
+                TeleportSelfToDome();
             }
-            GUI.color = Color.white;
 
             if (DivingBellController.IsDoorOpen())
             {
-                GUI.color = Color.red;
-                if (GUILayout.Button("Close", GUILayout.Height(30))) DivingBellController.CloseDoor();
+                if (GUILayout.Button("Close", GUILayout.Height(28))) DivingBellController.CloseDoor();
             }
             else
             {
-                GUI.color = Color.green;
-                if (GUILayout.Button("Open", GUILayout.Height(30))) DivingBellController.OpenDoor();
+                if (GUILayout.Button("Open", GUILayout.Height(28))) DivingBellController.OpenDoor();
             }
 
             if (DivingBellController.IsDoorLocked())
             {
-                GUI.color = Color.green;
-                if (GUILayout.Button("Unlock", GUILayout.Height(30))) DivingBellController.UnlockDoor();
+                if (GUILayout.Button("Unlock", GUILayout.Height(28))) DivingBellController.UnlockDoor();
             }
             else
             {
-                GUI.color = Color.red;
-                if (GUILayout.Button("Lock", GUILayout.Height(30))) DivingBellController.LockDoor();
+                if (GUILayout.Button("Lock", GUILayout.Height(28))) DivingBellController.LockDoor();
             }
-            GUI.color = Color.white;
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
