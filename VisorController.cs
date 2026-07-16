@@ -1,7 +1,6 @@
 using System;
-using Photon.Pun; // Добавляем для RpcTarget
+using Photon.Pun;
 using UnityEngine;
-// Не нужен using TMPro - используем рефлексию
 
 namespace ContentWarning
 {
@@ -50,6 +49,44 @@ namespace ContentWarning
             {
                 MainController.logger.LogError($"❌ Error setting visor text: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Получить текущий текст на визоре игрока (через рефлексию)
+        /// </summary>
+        public static string GetVisorText(Player player)
+        {
+            if (player == null || player.ai) return "";
+
+            try
+            {
+                PlayerVisor visor = player.refs?.visor;
+                if (visor == null) return "";
+
+                // Получаем текст через рефлексию (без прямой ссылки на TextMeshPro)
+                var faceTextField = typeof(PlayerVisor).GetField("visorFaceText",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+                if (faceTextField != null)
+                {
+                    object faceText = faceTextField.GetValue(visor);
+                    if (faceText != null)
+                    {
+                        // Получаем свойство text через рефлексию
+                        var textProperty = faceText.GetType().GetProperty("text");
+                        if (textProperty != null)
+                        {
+                            return textProperty.GetValue(faceText) as string ?? "";
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MainController.logger.LogError($"❌ Error getting visor text: {ex.Message}");
+            }
+
+            return "";
         }
 
         /// <summary>
@@ -104,86 +141,23 @@ namespace ContentWarning
         }
 
         /// <summary>
-        /// Получить текущий текст на визоре игрока (через рефлексию)
+        /// Получить имя игрока (публичный метод)
         /// </summary>
-        public static string GetVisorText(Player player)
+        public static string GetPlayerName(Player player)
         {
-            if (player == null || player.ai) return "";
+            if (player == null) return "Unknown";
 
             try
             {
-                PlayerVisor visor = player.refs?.visor;
-                if (visor == null) return "";
-
-                // Получаем текст через рефлексию (без прямой ссылки на TextMeshPro)
-                var faceTextField = typeof(PlayerVisor).GetField("visorFaceText",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-
-                if (faceTextField != null)
+                if (player.refs?.view?.Controller != null)
                 {
-                    object faceText = faceTextField.GetValue(visor);
-                    if (faceText != null)
-                    {
-                        // Получаем свойство text через рефлексию
-                        var textProperty = faceText.GetType().GetProperty("text");
-                        if (textProperty != null)
-                        {
-                            return textProperty.GetValue(faceText) as string ?? "";
-                        }
-                    }
+                    string name = player.refs.view.Controller.NickName;
+                    if (!string.IsNullOrEmpty(name)) return name;
                 }
             }
-            catch (Exception ex)
-            {
-                MainController.logger.LogError($"❌ Error getting visor text: {ex.Message}");
-            }
+            catch { }
 
-            return "";
-        }
-
-        /// <summary>
-        /// Получить цвет визора игрока
-        /// </summary>
-        public static Color GetVisorColor(Player player)
-        {
-            if (player == null || player.ai) return Color.white;
-
-            try
-            {
-                PlayerVisor visor = player.refs?.visor;
-                if (visor == null) return Color.white;
-
-                // Получаем цвет через hue
-                var hueField = typeof(PlayerVisor).GetField("hue",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-
-                if (hueField != null)
-                {
-                    object hueValue = hueField.GetValue(visor);
-                    if (hueValue != null)
-                    {
-                        // Проверяем через IsSome и Value
-                        var isSomeProp = hueValue.GetType().GetProperty("IsSome");
-                        var valueProp = hueValue.GetType().GetProperty("Value");
-
-                        if (isSomeProp != null && valueProp != null)
-                        {
-                            bool isSome = (bool)isSomeProp.GetValue(hueValue);
-                            if (isSome)
-                            {
-                                float hue = (float)valueProp.GetValue(hueValue);
-                                return Color.HSVToRGB(hue, 1f, 1f);
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                MainController.logger.LogError($"❌ Error getting visor color: {ex.Message}");
-            }
-
-            return Color.white;
+            return player.name;
         }
 
         /// <summary>
@@ -247,24 +221,50 @@ namespace ContentWarning
             MainController.logger.LogInfo($"✅ Random visor text applied to {count} players");
         }
 
+        // ===== НОВЫЕ МЕТОДЫ ДЛЯ РАДУЖНОГО ВИЗОРА =====
+
         /// <summary>
-        /// Получить имя игрока (для логов)
+        /// Установить радужный визор для всех игроков
         /// </summary>
-        private static string GetPlayerName(Player player)
+        public static void SetRainbowForAll(bool enabled, float speed = 0.1f)
         {
-            if (player == null) return "Unknown";
+            RainbowFace.Speed = speed;
 
-            try
+            if (enabled)
             {
-                if (player.refs?.view?.Controller != null)
-                {
-                    string name = player.refs.view.Controller.NickName;
-                    if (!string.IsNullOrEmpty(name)) return name;
-                }
+                RainbowFace.Enable();
+                MainController.logger.LogInfo($"🌈 Радужный визор включен для всех игроков (скорость: {speed:F2})");
             }
-            catch { }
+            else
+            {
+                RainbowFace.Disable();
+                MainController.logger.LogInfo("🌈 Радужный визор выключен для всех игроков");
+            }
+        }
 
-            return player.name;
+        /// <summary>
+        /// Установить радужный визор для конкретного игрока
+        /// </summary>
+        public static void SetRainbowForPlayer(Player player, bool enabled, float speed = 0.1f)
+        {
+            if (player == null) return;
+
+            if (enabled)
+            {
+                RainbowFace.SetPlayerRainbowState(player, true);
+
+                // Немедленно применяем цвет
+                Color randomColor = Color.HSVToRGB(UnityEngine.Random.value, 1f, 1f);
+                SetVisorColor(player, randomColor);
+
+                MainController.logger.LogInfo($"🌈 Радужный визор включен для {GetPlayerName(player)}");
+            }
+            else
+            {
+                RainbowFace.SetPlayerRainbowState(player, false);
+                SetVisorColor(player, Color.white);
+                MainController.logger.LogInfo($"🌈 Радужный визор выключен для {GetPlayerName(player)}");
+            }
         }
     }
 }

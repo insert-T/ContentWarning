@@ -13,7 +13,6 @@ namespace ContentWarning
         private const float MaxRenderDistance = 150f;
 
         // Colors
-        // Colors - используем стандартный Color
         private static readonly RGBAColor PlayerColor = new RGBAColor(180, 0, 255, 1f);
         private static readonly RGBAColor MonsterColor = new RGBAColor(255, 0, 0, 1f);
         private static readonly RGBAColor TriggerColor = new RGBAColor(0, 255, 255, 1f);
@@ -39,6 +38,39 @@ namespace ContentWarning
         // Style for small font
         private static GUIStyle smallLabelStyle;
 
+        // ==========================================
+        // ===== ПОЛНЫЙ СПИСОК МОНСТРОВ =====
+        // ==========================================
+        private static readonly string[] monsterList = new string[]
+        {
+            "AnglerMimic",
+            "BarnacleBall",
+            "BigSlap",
+            "Bombs",
+            "Dog",
+            "Ear",
+            "EyeGuy",
+            "Flicker",
+            "Ghost",
+            "Jelly",
+            "Knifo",
+            "Larva",
+            "MimicInfiltrator",
+            "Mouthe",
+            "Slurper",
+            "Snatcho",
+            "Spider",
+            "Snail",
+            "Toolkit_Fan",
+            "Toolkit_Hammer",
+            "Toolkit_Iron",
+            "Toolkit_Vaccuum",
+            "Toolkit_Whisk",
+            "Toolkit_Wisk",
+            "Weeping",
+            "Zombe"
+        };
+
         private static GUIStyle GetSmallLabelStyle()
         {
             if (smallLabelStyle == null)
@@ -50,7 +82,6 @@ namespace ContentWarning
             }
             return smallLabelStyle;
         }
-
 
         private static void DrawString(Vector2 position, string label, Color color, bool centered = true)
         {
@@ -150,7 +181,6 @@ namespace ContentWarning
             }
         }
 
-
         private static Vector3 GetPlayerCenter(Player player)
         {
             if (player == null) return Vector3.zero;
@@ -172,7 +202,6 @@ namespace ContentWarning
                 return player.transform.position;
             }
         }
-
 
         private static Vector3 GetBotCenter(Bot bot)
         {
@@ -290,9 +319,6 @@ namespace ContentWarning
             }
         }
 
-        /// <summary>
-        /// Получить имя игрока через Photon
-        /// </summary>
         private static string GetPlayerName(Player player)
         {
             if (player == null) return "Unknown";
@@ -325,51 +351,39 @@ namespace ContentWarning
         }
 
         // ==========================================
-        // ===== RENDER MONSTERS (WITH AGGRESSION) =====
+        // ===== RENDER MONSTERS (СОРТИРОВКА ПО СПИСКУ) =====
         // ==========================================
-
-        private static string[] monsterNames = new string[]
-{
-    "AnglerMimic",
-    "BarnacleBall",
-    "BigSlap",
-    "Bombs",
-    "Dog",
-    "Ear",
-    "EyeGuy",
-    "Flicker",
-    "Ghost",
-    "Jelly",
-    "Knifo",
-    "Larva",
-    "MimicInfiltrator",
-    "Mouthe",
-    "Slurper",
-    "Snatcho",
-    "Spider",
-    "Snail",
-    "Toolkit_Fan",
-    "Toolkit_Hammer",
-    "Toolkit_Iron",
-    "Toolkit_Vaccuum",
-    "Toolkit_Whisk",
-    "Toolkit_Wisk",
-    "Weeping",
-    "Zombe"
-};
 
         private static void RenderMonsters(List<Bot> monsters, bool showAggro)
         {
-            foreach (Bot monster in monsters)
+            // Создаем список для сортировки
+            List<Bot> sortedMonsters = new List<Bot>(monsters);
+
+            // Сортируем монстров по порядку в monsterList
+            sortedMonsters.Sort((a, b) =>
+            {
+                if (a == null && b == null) return 0;
+                if (a == null) return 1;
+                if (b == null) return -1;
+
+                string nameA = GetMonsterTypeName(a);
+                string nameB = GetMonsterTypeName(b);
+
+                int indexA = GetMonsterIndex(nameA);
+                int indexB = GetMonsterIndex(nameB);
+
+                return indexA.CompareTo(indexB);
+            });
+
+            // Рендерим отсортированных монстров
+            foreach (Bot monster in sortedMonsters)
             {
                 if (monster == null) continue;
 
                 Vector3 headPos = monster.transform.position + Vector3.up * HeadOffset;
                 if (!TryProjectToScreen(headPos, out Vector2 screenPos, out float distance)) continue;
 
-                // Получаем имя монстра из списка
                 string monsterName = GetMonsterDisplayName(monster);
-
                 Color mainColor = GetMonsterColor(monster);
 
                 string label = $"{monsterName} [{distance:F1}m]";
@@ -408,10 +422,29 @@ namespace ContentWarning
         }
 
         // ==========================================
-        // ===== GET MONSTER DISPLAY NAME =====
+        // ===== HELPER METHODS ДЛЯ РАБОТЫ СО СПИСКОМ =====
         // ==========================================
 
-        private static string GetMonsterDisplayName(Bot monster)
+        /// <summary>
+        /// Получить индекс монстра в списке
+        /// </summary>
+        private static int GetMonsterIndex(string monsterName)
+        {
+            for (int i = 0; i < monsterList.Length; i++)
+            {
+                if (string.Equals(monsterList[i], monsterName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            // Если монстр не найден в списке - отправляем в конец
+            return int.MaxValue;
+        }
+
+        /// <summary>
+        /// Получить тип монстра (очищенное имя без (Clone))
+        /// </summary>
+        private static string GetMonsterTypeName(Bot monster)
         {
             if (monster == null) return "Unknown";
 
@@ -423,10 +456,22 @@ namespace ContentWarning
                 rawName = rawName.Replace("(Clone)", "").Trim();
             }
 
+            return rawName;
+        }
+
+        /// <summary>
+        /// Получить отображаемое имя монстра
+        /// </summary>
+        private static string GetMonsterDisplayName(Bot monster)
+        {
+            if (monster == null) return "Unknown";
+
+            string rawName = GetMonsterTypeName(monster);
+
             // Проверяем по списку известных имен
-            foreach (string knownName in monsterNames)
+            foreach (string knownName in monsterList)
             {
-                if (rawName.Contains(knownName) || rawName == knownName)
+                if (string.Equals(rawName, knownName, StringComparison.OrdinalIgnoreCase))
                 {
                     return knownName;
                 }
