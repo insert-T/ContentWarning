@@ -250,31 +250,31 @@ namespace ContentWarning
             // Дополнительные меню
             if (ShowEspMenu)
             {
-                EspMenuRect = GUILayout.Window(2, EspMenuRect, EspWindow, "ESP", UITheme.Window());
+                EspMenuRect = GUILayout.Window(2, EspMenuRect, EspWindow, "ESP | Insightware", UITheme.Window());
             }
             if (ShowSelfMenu)
             {
-                SelfMenuRect = GUILayout.Window(3, SelfMenuRect, SelfWindow, "Self", UITheme.Window());
+                SelfMenuRect = GUILayout.Window(3, SelfMenuRect, SelfWindow, "Self | Insightware", UITheme.Window());
             }
             if (ShowPlayersMenu)
             {
-                PlayersMenuRect = GUILayout.Window(4, PlayersMenuRect, PlayersWindow, "Players", UITheme.Window());
+                PlayersMenuRect = GUILayout.Window(4, PlayersMenuRect, PlayersWindow, "Players | Insightware", UITheme.Window());
             }
             if (ShowVisorMenu)
             {
-                VisorMenuRect = GUILayout.Window(7, VisorMenuRect, VisorWindow, "Visor Control", UITheme.Window());
+                VisorMenuRect = GUILayout.Window(7, VisorMenuRect, VisorWindow, "Visor Control | Insightware", UITheme.Window());
             }
             if (ShowSpawnMenu)
             {
-                SpawnMenuRect = GUILayout.Window(5, SpawnMenuRect, SpawnWindow, "Spawn", UITheme.Window());
+                SpawnMenuRect = GUILayout.Window(5, SpawnMenuRect, SpawnWindow, "Spawn | Insightware", UITheme.Window());
             }
             if (ShowRoomMenu)
             {
-                RoomMenuRect = GUILayout.Window(6, RoomMenuRect, RoomWindow, "Room", UITheme.Window());
+                RoomMenuRect = GUILayout.Window(6, RoomMenuRect, RoomWindow, "Room | Insightware", UITheme.Window());
             }
             if (ShowGameMenu)
             {
-                GameMenuRect = GUILayout.Window(8, GameMenuRect, GameWindow, "Game Menu", UITheme.Window());
+                GameMenuRect = GUILayout.Window(8, GameMenuRect, GameWindow, "Game Menu | Insightware", UITheme.Window());
             }
             // В OnGUI() после других меню
             if (ShowAggroMenu)
@@ -718,20 +718,254 @@ namespace ContentWarning
             GUI.DragWindow();
         }
 
+        /// <summary>
+        /// Синхронизировать настройки ESP с ESPRenderer
+        /// </summary>
+        private void SyncESPSettings()
+        {
+            // Player settings
+            ESPRenderer.ShowPlayerBox = espPlayerBox;
+            ESPRenderer.ShowPlayerCornerBox = espPlayerCornerBox;
+            ESPRenderer.ShowPlayerNames = espPlayerNames;
+            ESPRenderer.ShowPlayerDistance = espPlayerDistance;
+            ESPRenderer.ShowPlayerTracers = espPlayerTracers;
+            ESPRenderer.ShowPlayerSkeleton = espPlayerSkeleton;
+
+            // Monster settings
+            ESPRenderer.ShowMonsterBox = espMonsterBox;
+            ESPRenderer.ShowMonsterCornerBox = espMonsterCornerBox;
+            ESPRenderer.ShowMonsterNames = espMonsterNames;
+            ESPRenderer.ShowMonsterDistance = espMonsterDistance;
+            ESPRenderer.ShowMonsterTracers = espMonsterTracers;
+
+            // Common settings
+            ESPRenderer.ShowAggro = espAggro;
+        }
+        // ===== ВСЕ ПЕРЕМЕННЫЕ ESP =====
+
+        // ==========================================
+        // ===== PLAYER ESP SETTINGS =====
+        // ==========================================
+        public bool espPlayerBox = false;
+        public bool espPlayerCornerBox = false;
+        public bool espPlayerNames = true;
+        public bool espPlayerDistance = true;
+        public bool espPlayerTracers = false;
+        public bool espPlayerSkeleton = false;
+
+        // ==========================================
+        // ===== MONSTER ESP SETTINGS =====
+        // ==========================================
+        public bool espMonsterBox = false;
+        public bool espMonsterCornerBox = false;
+        public bool espMonsterNames = true;
+        public bool espMonsterDistance = true;
+        public bool espMonsterTracers = false;
+
+        // ==========================================
+        // ===== OLD SETTINGS (УДАЛИТЬ) =====
+        // ==========================================
+        // public bool espShowBox = false;        // ← УДАЛИТЬ
+        // public bool espShowCornerBox = false;  // ← УДАЛИТЬ
+        // public bool espShowNames = true;       // ← УДАЛИТЬ
+        // public bool espShowDistance = true;    // ← УДАЛИТЬ
+        // public bool espShowTracers = false;    // ← УДАЛИТЬ
+        // public bool espShowSkeleton = false;   // ← УДАЛИТЬ
+        public float espMaxDistance = 999f;      // Максимальная дистанция
+        public int espTextSize = 12;             // Размер текста
+
         private void EspWindow(int windowID)
         {
-            espPlayers = GUILayout.Toggle(espPlayers, " Players ESP", GUILayout.Height(30));
-            espMonsters = GUILayout.Toggle(espMonsters, " Monsters ESP", GUILayout.Height(30));
-            espItems = GUILayout.Toggle(espItems, " Items ESP", GUILayout.Height(30));
-            espTriggers = GUILayout.Toggle(espTriggers, " Triggers ESP", GUILayout.Height(30));
-            GUILayout.Space(5);
-            if (espMonsters)
-            {
+            // ==========================================
+            // ===== MAIN TOGGLES =====
+            // ==========================================
+            GUILayout.Label("=== Main Toggles ===", UITheme.Header);
 
-                GUI.color = new Color(1f, 0.5f, 0f);
-                espAggro = GUILayout.Toggle(espAggro, "Aggro Info", GUILayout.Height(30));
-                GUI.color = Color.white;
+            GUILayout.BeginHorizontal();
+            bool newPlayers = UITheme.DrawToggleButton("Players", espPlayers, 28f);
+            if (newPlayers != espPlayers) { espPlayers = newPlayers; SyncESPSettings(); }
+
+            bool newMonsters = UITheme.DrawToggleButton("Monsters", espMonsters, 28f);
+            if (newMonsters != espMonsters) { espMonsters = newMonsters; SyncESPSettings(); }
+
+            bool newItems = UITheme.DrawToggleButton("Items", espItems, 28f);
+            if (newItems != espItems) { espItems = newItems; SyncESPSettings(); }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10);
+
+            // ==========================================
+            // ===== PLAYER ESP SETTINGS =====
+            // ==========================================
+            GUILayout.Label("=== Player ESP Settings ===", UITheme.Header);
+            GUILayout.Space(3);
+
+            GUILayout.BeginHorizontal();
+            bool newPlayerBox = UITheme.DrawToggleButton("Box", espPlayerBox, 25f);
+            if (newPlayerBox != espPlayerBox) { espPlayerBox = newPlayerBox; SyncESPSettings(); }
+
+            bool newPlayerCorner = UITheme.DrawToggleButton("Corner", espPlayerCornerBox, 25f);
+            if (newPlayerCorner != espPlayerCornerBox) { espPlayerCornerBox = newPlayerCorner; SyncESPSettings(); }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            bool newPlayerNames = UITheme.DrawToggleButton("Names", espPlayerNames, 25f);
+            if (newPlayerNames != espPlayerNames) { espPlayerNames = newPlayerNames; SyncESPSettings(); }
+
+            bool newPlayerDistance = UITheme.DrawToggleButton("Distance", espPlayerDistance, 25f);
+            if (newPlayerDistance != espPlayerDistance) { espPlayerDistance = newPlayerDistance; SyncESPSettings(); }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            bool newPlayerTracers = UITheme.DrawToggleButton("Tracers", espPlayerTracers, 25f);
+            if (newPlayerTracers != espPlayerTracers) { espPlayerTracers = newPlayerTracers; SyncESPSettings(); }
+
+            bool newPlayerSkeleton = UITheme.DrawToggleButton("Skeleton", espPlayerSkeleton, 25f);
+            if (newPlayerSkeleton != espPlayerSkeleton) { espPlayerSkeleton = newPlayerSkeleton; SyncESPSettings(); }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10);
+
+            // ==========================================
+            // ===== MONSTER ESP SETTINGS =====
+            // ==========================================
+            GUILayout.Label("=== Monster ESP Settings ===", UITheme.Header);
+            GUILayout.Space(3);
+
+            GUILayout.BeginHorizontal();
+            bool newMonsterBox = UITheme.DrawToggleButton("Box", espMonsterBox, 25f);
+            if (newMonsterBox != espMonsterBox) { espMonsterBox = newMonsterBox; SyncESPSettings(); }
+
+            bool newMonsterCorner = UITheme.DrawToggleButton("Corner", espMonsterCornerBox, 25f);
+            if (newMonsterCorner != espMonsterCornerBox) { espMonsterCornerBox = newMonsterCorner; SyncESPSettings(); }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            bool newMonsterNames = UITheme.DrawToggleButton("Names", espMonsterNames, 25f);
+            if (newMonsterNames != espMonsterNames) { espMonsterNames = newMonsterNames; SyncESPSettings(); }
+
+            bool newMonsterDistance = UITheme.DrawToggleButton("Distance", espMonsterDistance, 25f);
+            if (newMonsterDistance != espMonsterDistance) { espMonsterDistance = newMonsterDistance; SyncESPSettings(); }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            bool newMonsterTracers = UITheme.DrawToggleButton("Tracers", espMonsterTracers, 25f);
+            if (newMonsterTracers != espMonsterTracers) { espMonsterTracers = newMonsterTracers; SyncESPSettings(); }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            bool newAggro = UITheme.DrawToggleButton("Aggro Info", espAggro, 25f);
+            if (newAggro != espAggro) { espAggro = newAggro; SyncESPSettings(); }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10);
+
+            // ==========================================
+            // ===== DISPLAY SETTINGS (ОБЩИЕ) =====
+            // ==========================================
+            GUILayout.Label("=== Display Settings ===", UITheme.Header);
+            GUILayout.Space(3);
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Distance: {espMaxDistance:F0}m", UITheme.Label, GUILayout.Width(100));
+            float newDist = GUILayout.HorizontalSlider(espMaxDistance, 150f, 999f, GUILayout.Width(120));
+            if (Mathf.Abs(newDist - espMaxDistance) > 0.1f)
+            {
+                espMaxDistance = newDist;
+                UpdateESPDistance(espMaxDistance);
+                SyncESPSettings();
             }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Text Size: {espTextSize}", UITheme.Label, GUILayout.Width(100));
+            int newSize = (int)GUILayout.HorizontalSlider(espTextSize, 8, 20, GUILayout.Width(120));
+            if (newSize != espTextSize)
+            {
+                espTextSize = newSize;
+                UpdateESPTextSize(espTextSize);
+                SyncESPSettings();
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10);
+
+            // ==========================================
+            // ===== QUICK PRESETS =====
+            // ==========================================
+            GUILayout.Label("=== Quick Presets ===", UITheme.Header);
+            GUILayout.Space(3);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("All ON", GUILayout.Height(28)))
+            {
+                espPlayers = true;
+                espMonsters = true;
+                espItems = true;
+
+                // Player settings
+                espPlayerBox = true;
+                espPlayerCornerBox = false;
+                espPlayerNames = true;
+                espPlayerDistance = true;
+                espPlayerTracers = false;
+                espPlayerSkeleton = false;
+
+                // Monster settings
+                espMonsterBox = true;
+                espMonsterCornerBox = false;
+                espMonsterNames = true;
+                espMonsterDistance = true;
+                espMonsterTracers = false;
+
+                espAggro = true;
+                SyncESPSettings();
+            }
+            if (GUILayout.Button("All OFF", GUILayout.Height(28)))
+            {
+                espPlayers = false;
+                espMonsters = false;
+                espItems = false;
+
+                espPlayerBox = false;
+                espPlayerCornerBox = false;
+                espPlayerNames = false;
+                espPlayerDistance = false;
+                espPlayerTracers = false;
+                espPlayerSkeleton = false;
+
+                espMonsterBox = false;
+                espMonsterCornerBox = false;
+                espMonsterNames = false;
+                espMonsterDistance = false;
+                espMonsterTracers = false;
+
+                espAggro = false;
+                SyncESPSettings();
+            }
+            if (GUILayout.Button("Loot", GUILayout.Height(28)))
+            {
+                espPlayers = false;
+                espMonsters = false;
+                espItems = true;
+
+                espPlayerBox = false;
+                espPlayerCornerBox = false;
+                espPlayerNames = false;
+                espPlayerDistance = false;
+                espPlayerTracers = false;
+                espPlayerSkeleton = false;
+
+                espMonsterBox = false;
+                espMonsterCornerBox = false;
+                espMonsterNames = false;
+                espMonsterDistance = false;
+                espMonsterTracers = false;
+
+                espAggro = false;
+                SyncESPSettings();
+            }
+            GUILayout.EndHorizontal();
 
             GUI.DragWindow();
         }
@@ -1350,7 +1584,242 @@ namespace ContentWarning
             }
         }
 
+        // ============================================================
+        // 🆕 НОВЫЕ ПЕРЕМЕННЫЕ (добавить в #region Настройки игры)
+        // ============================================================
+        public bool noAggroSelf = false;  // Монстры не агрятся на меня
+        public bool noAggroAll = false;   // Монстры вообще не агрятся
 
+        // ============================================================
+        // 🆕 НОВЫЕ МЕТОДЫ (добавить в конец класса, перед последней }
+        // ============================================================
+
+        /// <summary>
+        /// Отключить агрессию на локального игрока
+        /// </summary>
+        private void SetNoAggroSelf(bool enabled)
+        {
+            try
+            {
+                Player[] monsters = UnityEngine.Object.FindObjectsOfType<Player>()
+                    .Where(p => p != null && p.ai)
+                    .ToArray();
+
+                int count = 0;
+
+                foreach (Player monster in monsters)
+                {
+                    try
+                    {
+                        MonsterSyncer syncer = monster.GetComponent<MonsterSyncer>();
+                        if (syncer != null)
+                        {
+                            FieldInfo botField = typeof(MonsterSyncer).GetField("bot",
+                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                            if (botField != null)
+                            {
+                                Bot bot = botField.GetValue(syncer) as Bot;
+                                if (bot != null)
+                                {
+                                    // === СПОСОБ 1: Отключаем агрессию через поле aggro ===
+                                    FieldInfo aggroField = typeof(Bot).GetField("aggro",
+                                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                    if (aggroField != null)
+                                    {
+                                        aggroField.SetValue(bot, !enabled);
+                                    }
+
+                                    // === СПОСОБ 2: Убираем цель ===
+                                    if (enabled)
+                                    {
+                                        // Если включен "No Aggro Self" — убираем цель, если это локальный игрок
+                                        FieldInfo syncDataField = typeof(Bot).GetField("syncData",
+                                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                        if (syncDataField != null)
+                                        {
+                                            object syncData = syncDataField.GetValue(bot);
+                                            if (syncData != null)
+                                            {
+                                                FieldInfo targetPlayerIdField = syncData.GetType().GetField("targetPlayerId",
+                                                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                                if (targetPlayerIdField != null)
+                                                {
+                                                    int currentTargetId = (int)targetPlayerIdField.GetValue(syncData);
+                                                    int localPlayerId = Player.localPlayer?.refs?.view?.ViewID ?? -1;
+
+                                                    // Если цель — локальный игрок, убираем её
+                                                    if (currentTargetId == localPlayerId)
+                                                    {
+                                                        targetPlayerIdField.SetValue(syncData, -1);
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // === СПОСОБ 3: Сбрасываем цель в MonsterSyncer ===
+                                        FieldInfo targetPosField = typeof(MonsterSyncer).GetField("targetPos",
+                                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                        if (targetPosField != null)
+                                        {
+                                            targetPosField.SetValue(syncer, Vector3.zero);
+                                        }
+                                    }
+
+                                    count++;
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        // Логируем только ошибки, не спамим
+                        if (!ex.Message.Contains("null"))
+                            logger.LogWarning($"Ошибка для {monster.name}: {ex.Message}");
+                    }
+                }
+
+                if (enabled)
+                    logger.LogInfo($"🛡️ Агрессия на себя ОТКЛЮЧЕНА для {count} монстров");
+                else
+                    logger.LogInfo($"🛡️ Агрессия на себя ВКЛЮЧЕНА для {count} монстров");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка NoAggroSelf: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Полностью отключить агрессию у всех монстров
+        /// </summary>
+        private void SetNoAggroAll(bool enabled)
+        {
+            try
+            {
+                Player[] monsters = UnityEngine.Object.FindObjectsOfType<Player>()
+                    .Where(p => p != null && p.ai)
+                    .ToArray();
+
+                int count = 0;
+
+                foreach (Player monster in monsters)
+                {
+                    try
+                    {
+                        MonsterSyncer syncer = monster.GetComponent<MonsterSyncer>();
+                        if (syncer != null)
+                        {
+                            FieldInfo botField = typeof(MonsterSyncer).GetField("bot",
+                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                            if (botField != null)
+                            {
+                                Bot bot = botField.GetValue(syncer) as Bot;
+                                if (bot != null)
+                                {
+                                    // === ОТКЛЮЧАЕМ АГРЕССИЮ ПОЛНОСТЬЮ ===
+                                    FieldInfo aggroField = typeof(Bot).GetField("aggro",
+                                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                    if (aggroField != null)
+                                    {
+                                        aggroField.SetValue(bot, !enabled);
+                                    }
+
+                                    // === УБИРАЕМ ЦЕЛЬ ===
+                                    FieldInfo syncDataField = typeof(Bot).GetField("syncData",
+                                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                    if (syncDataField != null)
+                                    {
+                                        object syncData = syncDataField.GetValue(bot);
+                                        if (syncData != null)
+                                        {
+                                            FieldInfo targetPlayerIdField = syncData.GetType().GetField("targetPlayerId",
+                                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                            if (targetPlayerIdField != null)
+                                            {
+                                                targetPlayerIdField.SetValue(syncData, -1);
+                                            }
+
+                                            // Также убираем targetPos в syncData, если есть
+                                            FieldInfo targetPosFieldSync = syncData.GetType().GetField("targetPos",
+                                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                            if (targetPosFieldSync != null && targetPosFieldSync.FieldType == typeof(Vector3))
+                                            {
+                                                targetPosFieldSync.SetValue(syncData, Vector3.zero);
+                                            }
+                                        }
+                                    }
+
+                                    // === УБИРАЕМ ЦЕЛЬ В MONSTERSYNCER ===
+                                    FieldInfo targetPosField = typeof(MonsterSyncer).GetField("targetPos",
+                                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                    if (targetPosField != null)
+                                    {
+                                        targetPosField.SetValue(syncer, Vector3.zero);
+                                    }
+
+                                    // === ОТКЛЮЧАЕМ ПОИСК ЦЕЛЕЙ ===
+                                    // (если есть поле searchForTarget — отключаем)
+                                    FieldInfo searchField = typeof(Bot).GetField("searchForTarget",
+                                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                                    if (searchField != null && searchField.FieldType == typeof(bool))
+                                    {
+                                        searchField.SetValue(bot, false);
+                                    }
+
+                                    count++;
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        if (!ex.Message.Contains("null"))
+                            logger.LogWarning($"Ошибка для {monster.name}: {ex.Message}");
+                    }
+                }
+
+                if (enabled)
+                    logger.LogInfo($"🚫 Агрессия ВСЕХ монстров ОТКЛЮЧЕНА ({count} монстров)");
+                else
+                    logger.LogInfo($"✅ Агрессия ВСЕХ монстров ВКЛЮЧЕНА ({count} монстров)");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка NoAggroAll: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Отключить агрессию на всех игроков (быстрый вызов)
+        /// </summary>
+        private void DisableAllAggression()
+        {
+            noAggroAll = true;
+            noAggroSelf = false; // Отключаем, чтобы не конфликтовало
+            SetNoAggroAll(true);
+        }
+
+        /// <summary>
+        /// Включить агрессию на всех игроков (быстрый вызов)
+        /// </summary>
+        private void EnableAllAggression()
+        {
+            noAggroAll = false;
+            noAggroSelf = false;
+            SetNoAggroAll(false);
+        }
         private void GameWindow(int windowID)
         {
             // === УПРАВЛЕНИЕ ДНЯМИ ===
@@ -1517,7 +1986,6 @@ namespace ContentWarning
 
             // === ЗАМЕДЛЕНИЕ МОНСТРОВ ===
             GUILayout.BeginHorizontal();
-
             if (slowMonsters)
             {
                 GUI.color = Color.green;
@@ -1545,7 +2013,6 @@ namespace ContentWarning
 
             // === FREEZE MONSTERS ===
             GUILayout.BeginHorizontal();
-
             if (freezeMonsters)
             {
                 GUI.color = Color.cyan;
@@ -1571,19 +2038,103 @@ namespace ContentWarning
 
             GUILayout.Space(10);
 
+            // ============================================================
+            // 🆕 НОВЫЙ БЛОК: АГРЕССИЯ МОНСТРОВ
+            // ============================================================
+            GUILayout.Label("=== Aggression Control ===", GUILayout.Height(25));
+
+            // === NO AGGRO SELF ===
+            GUILayout.BeginHorizontal();
+            if (noAggroSelf)
+            {
+                GUI.color = new Color(0.2f, 0.8f, 0.2f);
+                if (GUILayout.Button($"🛡️ No Aggro Self: ON", GUILayout.Height(35)))
+                {
+                    noAggroSelf = false;
+                    // Если выключаем, но noAggroAll включен — оставляем noAggroAll
+                    if (!noAggroAll)
+                    {
+                        SetNoAggroSelf(false);
+                    }
+                    else
+                    {
+                        // Если включен noAggroAll — ничего не меняем
+                        logger.LogInfo("🛡️ No Aggro Self выключен (но No Aggro All активен)");
+                    }
+                }
+            }
+            else
+            {
+                GUI.color = Color.gray;
+                if (GUILayout.Button($"🛡️ No Aggro Self: OFF", GUILayout.Height(35)))
+                {
+                    noAggroSelf = true;
+                    // Если noAggroAll включен — выключаем его (несовместимо)
+                    if (noAggroAll)
+                    {
+                        noAggroAll = false;
+                        SetNoAggroAll(false);
+                        logger.LogInfo("⚠️ No Aggro All выключен (несовместимо с No Aggro Self)");
+                    }
+                    SetNoAggroSelf(true);
+                }
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // === NO AGGRO ALL ===
+            GUILayout.BeginHorizontal();
+            if (noAggroAll)
+            {
+                GUI.color = new Color(0.8f, 0.2f, 0.2f);
+                if (GUILayout.Button($"🚫 No Aggro All: ON", GUILayout.Height(35)))
+                {
+                    noAggroAll = false;
+                    // Если noAggroSelf включен — выключаем его и восстанавливаем агрессию
+                    if (noAggroSelf)
+                    {
+                        noAggroSelf = false;
+                        SetNoAggroSelf(false);
+                    }
+                    SetNoAggroAll(false);
+                }
+            }
+            else
+            {
+                GUI.color = Color.gray;
+                if (GUILayout.Button($"🚫 No Aggro All: OFF", GUILayout.Height(35)))
+                {
+                    noAggroAll = true;
+                    // Если noAggroSelf включен — выключаем его
+                    if (noAggroSelf)
+                    {
+                        noAggroSelf = false;
+                        SetNoAggroSelf(false);
+                        logger.LogInfo("⚠️ No Aggro Self выключен (несовместимо с No Aggro All)");
+                    }
+                    SetNoAggroAll(true);
+                }
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10);
+
             // === УБИТЬ ВСЕХ МОНСТРОВ ===
             GUI.color = Color.red;
-            if (GUILayout.Button("Kill All Monsters", GUILayout.Height(35)))
+            if (GUILayout.Button("💀 Kill All Monsters", GUILayout.Height(35)))
             {
                 KillAllMonsters();
             }
             GUI.color = Color.white;
 
-            GUILayout.Space(10);
+            GUILayout.Space(5);
 
-            // === ALL MOB AGGRESSION ===
+            // === ALL MOB AGGRESSION (выбор цели) ===
             GUI.color = new Color(1f, 0.3f, 0f);
-            if (GUILayout.Button("All Mob Aggression", GUILayout.Height(35)))
+            if (GUILayout.Button("🎯 All Mob Aggression (Select Target)", GUILayout.Height(35)))
             {
                 ShowAggroMenu = !ShowAggroMenu;
                 if (ShowAggroMenu)
@@ -1601,6 +2152,23 @@ namespace ContentWarning
                 }
             }
             GUI.color = Color.white;
+            GUILayout.Space(5);
+
+            // === ВКЛЮЧИТЬ/ВЫКЛЮЧИТЬ АГРЕССИЮ ВСЕХ МОНСТРОВ (быстрые кнопки) ===
+            GUILayout.BeginHorizontal();
+            GUI.color = new Color(0.3f, 0.8f, 1f);
+            if (GUILayout.Button("✅ Enable All Aggro", GUILayout.Height(28)))
+            {
+                EnableAllAggression();
+            }
+            GUI.color = new Color(1f, 0.5f, 0f);
+            if (GUILayout.Button("❌ Disable All Aggro", GUILayout.Height(28)))
+            {
+                DisableAllAggression();
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
             GUILayout.Space(5);
 
             GUI.DragWindow();
@@ -1637,6 +2205,29 @@ namespace ContentWarning
             {
                 logger.LogError($"Ошибка установки квоты: {ex.Message}");
             }
+        }
+
+
+        // НОВЫЕ НАСТРОЙКИ ESP
+        public bool espShowDistance = true;
+        public bool espShowNames = true;
+
+        /// <summary>
+        /// Обновить дальность ESP
+        /// </summary>
+        private void UpdateESPDistance(float distance)
+        {
+            ESPRenderer.SetMaxDistance(distance);
+            logger.LogInfo($"ESP Distance: {distance:F0}m");
+        }
+
+        /// <summary>
+        /// Обновить размер текста ESP
+        /// </summary>
+        private void UpdateESPTextSize(int size)
+        {
+            ESPRenderer.SetTextSize(size);
+            logger.LogInfo($"ESP Text Size: {size}");
         }
 
         /// <summary>
@@ -1843,6 +2434,14 @@ namespace ContentWarning
                             ShockPlayer(player);
                         }
 
+                        // ===== ADD MC =====
+                        GUI.color = new Color(1f, 0.8f, 0f);
+                        if (GUILayout.Button("+1000 MC", GUILayout.Width(70), GUILayout.Height(25)))
+                        {
+                            AddMetaCoinsToPlayer(player, 1000);
+                        }
+                        GUI.color = Color.white;
+
                         GUILayout.EndHorizontal();
 
                         // Третья строка - Godmode toggle
@@ -1958,7 +2557,9 @@ namespace ContentWarning
 
             GUILayout.Space(5);
 
-            // Кнопки массовых действий
+            // ===== НИЖНИЙ БЛОК: КНОПКИ МАССОВЫХ ДЕЙСТВИЙ =====
+
+            // Первая строка - основные действия
             GUILayout.BeginHorizontal();
 
             if (GUILayout.Button("Heal All", GUILayout.Height(28)))
@@ -1982,7 +2583,7 @@ namespace ContentWarning
             }
 
             GUI.color = new Color(0.5f, 0.5f, 1f);
-            if (GUILayout.Button("🛏️ Sleep All", GUILayout.Height(28)))
+            if (GUILayout.Button("Sleep All", GUILayout.Height(28)))
             {
                 ForceAllSleep();
             }
@@ -1990,10 +2591,16 @@ namespace ContentWarning
 
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(3);
-
-            // Кнопки для работы с никами (массово)
+            // Вторая строка - MC и имена
             GUILayout.BeginHorizontal();
+
+            // ===== ADD MC ALL =====
+            GUI.color = new Color(1f, 0.8f, 0f);
+            if (GUILayout.Button("Add MC All (2000)", GUILayout.Height(28)))
+            {
+                AddMetaCoinsToAll(2000);
+            }
+            GUI.color = Color.white;
 
             if (GUILayout.Button("📝 Set All Names", GUILayout.Height(28)))
             {
@@ -2052,7 +2659,6 @@ namespace ContentWarning
 
             GUI.DragWindow();
         }
-
         /// <summary>
         /// Принудительно уложить всех игроков спать
         /// </summary>
@@ -2201,6 +2807,304 @@ namespace ContentWarning
 
 
 
+
+        // ==========================================
+        // ===== ПОЛУЧИТЬ ВСЕ ПРЕДМЕТЫ ИЗ БАЗЫ =====
+        // ==========================================
+
+        /// <summary>
+        /// Получить все имена предметов из базы (без прямого использования Item)
+        /// </summary>
+        public static List<string> GetAllItemNamesFromDatabase()
+        {
+            List<string> itemNames = new List<string>();
+
+            try
+            {
+                // Используем рефлексию для доступа к Objects
+                var database = ItemDatabase.Instance;
+                if (database == null)
+                {
+                    logger.LogError("❌ ItemDatabase не инициализирован!");
+                    return itemNames;
+                }
+
+                // Получаем Objects через рефлексию
+                var objectsField = typeof(ItemDatabase).GetField("Objects",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (objectsField == null)
+                {
+                    logger.LogError("❌ Поле Objects не найдено в ItemDatabase!");
+                    return itemNames;
+                }
+
+                var objects = objectsField.GetValue(database) as System.Collections.IList;
+                if (objects == null || objects.Count == 0)
+                {
+                    logger.LogWarning("⚠️ В ItemDatabase нет предметов!");
+                    return itemNames;
+                }
+
+                foreach (var obj in objects)
+                {
+                    if (obj == null) continue;
+
+                    // Получаем имя через рефлексию
+                    var nameField = obj.GetType().GetField("name",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (nameField != null)
+                    {
+                        string name = nameField.GetValue(obj) as string;
+                        if (!string.IsNullOrEmpty(name))
+                        {
+                            if (name.Contains("(Clone)"))
+                                name = name.Replace("(Clone)", "").Trim();
+                            itemNames.Add(name);
+                        }
+                    }
+                }
+
+                logger.LogInfo($"📦 Найдено предметов в базе: {itemNames.Count}");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка получения предметов: {ex.Message}");
+            }
+
+            return itemNames;
+        }
+
+        /// <summary>
+        /// Получить все предметы из базы (для отладки)
+        /// </summary>
+        public static List<string> GetAllItemsInfo()
+        {
+            List<string> itemInfo = new List<string>();
+
+            try
+            {
+                var database = ItemDatabase.Instance;
+                if (database == null)
+                {
+                    logger.LogError("❌ ItemDatabase не инициализирован!");
+                    return itemInfo;
+                }
+
+                var objectsField = typeof(ItemDatabase).GetField("Objects",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (objectsField == null)
+                {
+                    logger.LogError("❌ Поле Objects не найдено в ItemDatabase!");
+                    return itemInfo;
+                }
+
+                var objects = objectsField.GetValue(database) as System.Collections.IList;
+                if (objects == null || objects.Count == 0)
+                {
+                    logger.LogWarning("⚠️ В ItemDatabase нет предметов!");
+                    return itemInfo;
+                }
+
+                foreach (var obj in objects)
+                {
+                    if (obj == null) continue;
+
+                    string name = obj.GetType().GetField("name")?.GetValue(obj) as string ?? "Unknown";
+                    bool spawnable = false;
+                    bool purchasable = false;
+                    int price = 0;
+                    string itemType = "Unknown";
+
+                    // Получаем поля через рефлексию
+                    var spawnableField = obj.GetType().GetField("spawnable");
+                    if (spawnableField != null && spawnableField.FieldType == typeof(bool))
+                        spawnable = (bool)spawnableField.GetValue(obj);
+
+                    var purchasableField = obj.GetType().GetField("purchasable");
+                    if (purchasableField != null && purchasableField.FieldType == typeof(bool))
+                        purchasable = (bool)purchasableField.GetValue(obj);
+
+                    var priceField = obj.GetType().GetField("price");
+                    if (priceField != null && priceField.FieldType == typeof(int))
+                        price = (int)priceField.GetValue(obj);
+
+                    var typeField = obj.GetType().GetField("itemType");
+                    if (typeField != null)
+                        itemType = typeField.GetValue(obj)?.ToString() ?? "Unknown";
+
+                    if (name.Contains("(Clone)"))
+                        name = name.Replace("(Clone)", "").Trim();
+
+                    string info = $"📦 {name} | Тип: {itemType} | Спавн: {(spawnable ? "✅" : "❌")} | Покупка: {(purchasable ? "✅" : "❌")} | Цена: {price}";
+                    itemInfo.Add(info);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка получения информации о предметах: {ex.Message}");
+            }
+
+            return itemInfo;
+        }
+
+        /// <summary>
+        /// Вывести все предметы в лог
+        /// </summary>
+        public static void DebugAllItems()
+        {
+            List<string> items = GetAllItemsInfo();
+
+            if (items.Count == 0)
+            {
+                logger.LogWarning("⚠️ Предметы не найдены!");
+                return;
+            }
+
+            logger.LogInfo($"=== ВСЕ ПРЕДМЕТЫ ({items.Count}) ===");
+
+            foreach (string item in items)
+            {
+                logger.LogInfo(item);
+            }
+        }
+
+        /// <summary>
+        /// Обновить список предметов в itemList
+        /// </summary>
+        private void RefreshItemList()
+        {
+            try
+            {
+                List<string> itemNames = GetAllItemNamesFromDatabase();
+
+                if (itemNames.Count > 0)
+                {
+                    itemList = itemNames.ToArray();
+                    logger.LogInfo($"🔄 Список предметов обновлён: {itemList.Length} предметов");
+                }
+                else
+                {
+                    logger.LogWarning("⚠️ Не удалось обновить список предметов");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка обновления списка предметов: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Попытка спавна предмета по имени
+        /// </summary>
+        public void SpawnItemByName(string itemName)
+        {
+            try
+            {
+                if (Player.localPlayer == null)
+                {
+                    logger.LogError("LocalPlayer is null");
+                    return;
+                }
+
+                // Ищем предмет в ItemDatabase
+                var database = ItemDatabase.Instance;
+                if (database == null)
+                {
+                    logger.LogError("❌ ItemDatabase не инициализирован!");
+                    return;
+                }
+
+                var objectsField = typeof(ItemDatabase).GetField("Objects",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (objectsField == null)
+                {
+                    logger.LogError("❌ Поле Objects не найдено!");
+                    return;
+                }
+
+                var objects = objectsField.GetValue(database) as System.Collections.IList;
+                if (objects == null)
+                {
+                    logger.LogError("❌ Objects is null!");
+                    return;
+                }
+
+                object foundItem = null;
+                foreach (var obj in objects)
+                {
+                    if (obj == null) continue;
+
+                    var nameField = obj.GetType().GetField("name",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (nameField != null)
+                    {
+                        string name = nameField.GetValue(obj) as string;
+                        if (name.Contains("(Clone)"))
+                            name = name.Replace("(Clone)", "").Trim();
+
+                        if (name == itemName)
+                        {
+                            foundItem = obj;
+                            break;
+                        }
+                    }
+                }
+
+                if (foundItem == null)
+                {
+                    logger.LogError($"❌ Предмет '{itemName}' не найден в базе!");
+                    return;
+                }
+
+                // Пытаемся заспавнить через метод SpawnItem
+                var spawnMethod = typeof(Item).GetMethod("SpawnItem",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+
+                if (spawnMethod != null)
+                {
+                    spawnMethod.Invoke(null, new object[] { foundItem });
+                    logger.LogInfo($"✅ Предмет '{itemName}' заспавнен!");
+                    return;
+                }
+
+                // Альтернативный способ через рефлексию
+                var itemObjectField = foundItem.GetType().GetField("itemObject",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (itemObjectField != null)
+                {
+                    GameObject itemPrefab = itemObjectField.GetValue(foundItem) as GameObject;
+                    if (itemPrefab != null)
+                    {
+                        Camera mainCam = Camera.main;
+                        if (mainCam != null)
+                        {
+                            Vector3 spawnPos = mainCam.transform.position + mainCam.transform.forward * 3f;
+                            spawnPos.y += 1.5f;
+
+                            // Создаём через Photon или Instantiate
+                            GameObject spawned = PhotonNetwork.Instantiate(itemPrefab.name, spawnPos, Quaternion.identity);
+                            if (spawned != null)
+                            {
+                                logger.LogInfo($"✅ Предмет '{itemName}' заспавнен через Photon!");
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                logger.LogError($"❌ Не удалось заспавнить предмет '{itemName}'!");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка спавна предмета: {ex.Message}");
+            }
+        }
 
 
 
@@ -2501,6 +3405,259 @@ namespace ContentWarning
         private int selectedMonsterIndex = 0;
         private int selectedItemIndex = 0;
 
+
+
+
+        // ==========================================
+        // ===== META COINS FUNCTIONS =====
+        // ==========================================
+
+        /// <summary>
+        /// Добавить Meta Coins игроку
+        /// </summary>
+        public static void AddMetaCoinsToPlayer(Player player, int amount)
+        {
+            if (player == null)
+            {
+                logger.LogError("❌ Игрок не найден!");
+                return;
+            }
+
+            try
+            {
+                // Если игрок локальный - добавляем через MetaProgressionHandler
+                if (player == Player.localPlayer)
+                {
+                    var metaHandler = RetrievableSingleton<MetaProgressionHandler>.Instance;
+                    if (metaHandler != null)
+                    {
+                        var field = typeof(MetaProgressionHandler).GetField("metaCoins",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                        if (field != null)
+                        {
+                            int currentCoins = (int)field.GetValue(metaHandler);
+                            int newCoins = currentCoins + amount;
+                            field.SetValue(metaHandler, newCoins);
+
+                            var updateMethod = typeof(MetaProgressionHandler).GetMethod("UpdateAndSave",
+                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                            if (updateMethod != null)
+                            {
+                                updateMethod.Invoke(metaHandler, null);
+                            }
+
+                            logger.LogInfo($"🪙 Добавлено {amount} MC игроку {GetPlayerName(player)} (Всего: {newCoins})");
+                            return;
+                        }
+                    }
+                }
+
+                // Для других игроков - пытаемся через RPC или рефлексию
+                logger.LogWarning($"⚠️ Добавление MC для {GetPlayerName(player)} работает только для локального игрока");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка добавления MC: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Добавить Meta Coins всем игрокам (только локальному)
+        /// </summary>
+        public static void AddMetaCoinsToAll(int amount)
+        {
+            try
+            {
+                var metaHandler = RetrievableSingleton<MetaProgressionHandler>.Instance;
+                if (metaHandler == null)
+                {
+                    logger.LogError("❌ MetaProgressionHandler не найден!");
+                    return;
+                }
+
+                var field = typeof(MetaProgressionHandler).GetField("metaCoins",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (field != null)
+                {
+                    int currentCoins = (int)field.GetValue(metaHandler);
+                    int newCoins = currentCoins + amount;
+                    field.SetValue(metaHandler, newCoins);
+
+                    var updateMethod = typeof(MetaProgressionHandler).GetMethod("UpdateAndSave",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    if (updateMethod != null)
+                    {
+                        updateMethod.Invoke(metaHandler, null);
+                    }
+
+                    logger.LogInfo($"🪙 Добавлено {amount} MC ВСЕМ игрокам (Всего у вас: {newCoins})");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка добавления MC всем: {ex.Message}");
+            }
+        }
+
+
+
+        // ==========================================
+        // ===== HAT FUNCTIONS =====
+        // ==========================================
+
+        /// <summary>
+        /// Получить все шляпы из базы
+        /// </summary>
+        public static List<Hat> GetAllHats()
+        {
+            List<Hat> allHats = new List<Hat>();
+
+            try
+            {
+                if (HatDatabase.instance != null && HatDatabase.instance.hats != null)
+                {
+                    allHats.AddRange(HatDatabase.instance.hats);
+                    logger.LogInfo($"📋 Найдено шляп: {allHats.Count}");
+                }
+                else
+                {
+                    logger.LogError("❌ HatDatabase не инициализирован!");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка получения шляп: {ex.Message}");
+            }
+
+            return allHats;
+        }
+
+        /// <summary>
+        /// Получить все имена шляп
+        /// </summary>
+        public static List<string> GetAllHatNames()
+        {
+            List<string> hatNames = new List<string>();
+
+            try
+            {
+                if (HatDatabase.instance != null && HatDatabase.instance.hats != null)
+                {
+                    foreach (Hat hat in HatDatabase.instance.hats)
+                    {
+                        if (hat != null)
+                        {
+                            hatNames.Add(hat.GetName());
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка получения имён шляп: {ex.Message}");
+            }
+
+            return hatNames;
+        }
+
+        /// <summary>
+        /// Разблокировать все шляпы
+        /// </summary>
+        public static void UnlockAllHats()
+        {
+            try
+            {
+                if (HatDatabase.instance == null || HatDatabase.instance.hats == null)
+                {
+                    logger.LogError("❌ HatDatabase не инициализирован!");
+                    return;
+                }
+
+                int count = 0;
+                foreach (Hat hat in HatDatabase.instance.hats)
+                {
+                    if (hat != null)
+                    {
+                        int index = HatDatabase.instance.GetIndexOfHat(hat);
+                        MetaProgressionHandler.UnlockHat(index);
+                        count++;
+                    }
+                }
+
+                logger.LogInfo($"🎩 Разблокировано {count} шляп!");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка разблокировки шляп: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Принудительно добавить шляпу в магазин (ресток)
+        /// </summary>
+        public static void ForceRestockShopRPC()
+        {
+            try
+            {
+                HatShop shop = HatShop.instance;
+                if (shop == null)
+                {
+                    shop = UnityEngine.Object.FindObjectOfType<HatShop>();
+                    if (shop != null)
+                        HatShop.instance = shop;
+                }
+
+                if (shop == null)
+                {
+                    logger.LogError("HatShop не найден!");
+                    return;
+                }
+
+                if (!PhotonNetwork.IsMasterClient)
+                {
+                    logger.LogWarning("Только хост может рестокнуть магазин!");
+                    return;
+                }
+
+                // Получаем PhotonView
+                PhotonView view = shop.GetComponent<PhotonView>();
+                if (view == null)
+                {
+                    logger.LogError("PhotonView не найден на HatShop!");
+                    return;
+                }
+
+                // Генерируем новый seed
+                int newSeed = DateTime.Today.Date.GetHashCode() + UnityEngine.Random.Range(0, 999);
+
+                // Вызываем RPC
+                view.RPC("RPCA_StockShop", RpcTarget.All, new object[] { newSeed });
+
+                logger.LogInfo($"Магазин шляп обновлён через RPC (seed: {newSeed})");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"Ошибка RPC рестока: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Получить информацию о шляпе
+        /// </summary>
+        public static string GetHatInfo(Hat hat)
+        {
+            if (hat == null) return "❌ Шляпа не найдена";
+
+            string name = hat.GetName();
+            string rarity = hat.rarity.ToString();
+            int price = hat.GetBasePrice();
+
+            return $"{name} | Редкость: {rarity} | Цена: {price} MC";
+        }
+
+
         private string[] hatNames = new string[]
 {
     "Balaclava", "Beanie", "Bucket hat", "Cat ears", "Chefs hat",
@@ -2515,6 +3672,168 @@ namespace ContentWarning
         private int selectedHatIndex = 0;
         private Vector2 hatScrollPos = Vector2.zero;
 
+
+
+        /// <summary>
+        /// Получить список всех монстров из игры через рефлексию
+        /// </summary>
+        public static List<string> GetAllMonstersFromGame()
+        {
+            List<string> monsterNames = new List<string>();
+
+            try
+            {
+                // === СПОСОБ 1: Через MonsterSpawner (ищем поля с монстрами) ===
+                var spawnerType = Type.GetType("MonsterSpawner, Assembly-CSharp");
+                if (spawnerType != null)
+                {
+                    // Ищем поле monster (строка)
+                    var monsterField = spawnerType.GetField("monster",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    // Ищем поле monsterPrefab (GameObject)
+                    var monsterPrefabField = spawnerType.GetField("monsterPrefab",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    // Ищем массив или список монстров
+                    var monstersField = spawnerType.GetField("monsters",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance);
+
+                    if (monstersField != null)
+                    {
+                        var monsters = monstersField.GetValue(null) as System.Collections.IList;
+                        if (monsters != null)
+                        {
+                            foreach (var m in monsters)
+                            {
+                                if (m != null)
+                                {
+                                    string name = m.ToString();
+                                    if (!string.IsNullOrEmpty(name) && !monsterNames.Contains(name))
+                                    {
+                                        if (name.Contains("(Clone)"))
+                                            name = name.Replace("(Clone)", "").Trim();
+                                        monsterNames.Add(name);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Ищем поле monsterList
+                    var monsterListField = spawnerType.GetField("monsterList",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance);
+
+                    if (monsterListField != null)
+                    {
+                        var list = monsterListField.GetValue(null) as System.Collections.IList;
+                        if (list != null)
+                        {
+                            foreach (var m in list)
+                            {
+                                if (m != null)
+                                {
+                                    string name = m.ToString();
+                                    if (!string.IsNullOrEmpty(name) && !monsterNames.Contains(name))
+                                    {
+                                        if (name.Contains("(Clone)"))
+                                            name = name.Replace("(Clone)", "").Trim();
+                                        monsterNames.Add(name);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // === СПОСОБ 2: Ищем все префабы монстров через Resources ===
+                if (monsterNames.Count == 0)
+                {
+                    // Пробуем загрузить все из папки Monsters
+                    GameObject[] allPrefabs = Resources.LoadAll<GameObject>("");
+                    foreach (GameObject prefab in allPrefabs)
+                    {
+                        if (prefab != null)
+                        {
+                            // Проверяем наличие компонента MonsterSyncer или Bot
+                            if (prefab.GetComponent<MonsterSyncer>() != null ||
+                                prefab.GetComponent<Bot>() != null ||
+                                prefab.GetComponent<Player>() != null && prefab.GetComponent<Player>().ai)
+                            {
+                                string name = prefab.name;
+                                if (name.Contains("(Clone)"))
+                                    name = name.Replace("(Clone)", "").Trim();
+                                if (!monsterNames.Contains(name))
+                                    monsterNames.Add(name);
+                            }
+                        }
+                    }
+                }
+
+                // === СПОСОБ 3: Ищем через все загруженные объекты ===
+                if (monsterNames.Count == 0)
+                {
+                    // Ищем все объекты типа MonsterSyncer в ресурсах
+                    MonsterSyncer[] allSyncers = Resources.FindObjectsOfTypeAll<MonsterSyncer>();
+                    foreach (MonsterSyncer syncer in allSyncers)
+                    {
+                        if (syncer != null)
+                        {
+                            string name = syncer.gameObject.name;
+                            if (name.Contains("(Clone)"))
+                                name = name.Replace("(Clone)", "").Trim();
+                            if (!monsterNames.Contains(name))
+                                monsterNames.Add(name);
+                        }
+                    }
+                }
+
+                // === СПОСОБ 4: Через существующий список (если ничего не нашли) ===
+                if (monsterNames.Count == 0)
+                {
+                    logger.LogWarning("⚠️ Не удалось найти монстров в игре, использую стандартный список");
+                    monsterNames.AddRange(new string[]
+                    {
+                "AnglerMimic", "BarnacleBall", "BigSlap", "Bombs", "Dog", "Ear",
+                "EyeGuy", "Flicker", "Ghost", "Jelly", "Knifo", "Larva",
+                "MimicInfiltrator", "Mouthe", "Slurper", "Snatcho", "Spider",
+                "Snail", "Toolkit_Fan", "Toolkit_Hammer", "Toolkit_Iron",
+                "Toolkit_Vaccuum", "Toolkit_Whisk", "Toolkit_Wisk",
+                "Weeping", "Zombe"
+                    });
+                }
+
+                logger.LogInfo($"👾 Найдено монстров в игре: {monsterNames.Count}");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка получения монстров: {ex.Message}");
+            }
+
+            return monsterNames;
+        }
+
+        private void RefreshMonsterList()
+        {
+            try
+            {
+                List<string> monsterNames = GetAllMonstersFromGame();
+
+                if (monsterNames.Count > 0)
+                {
+                    monsterList = monsterNames.ToArray();
+                    logger.LogInfo($"🔄 Список монстров обновлён: {monsterList.Length} монстров");
+                }
+                else
+                {
+                    logger.LogWarning("⚠️ Не удалось обновить список монстров");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка обновления списка монстров: {ex.Message}");
+            }
+        }
         // Список монстров
         // Список монстров (обновленный)
         private string[] monsterList = new string[]
@@ -2644,17 +3963,25 @@ namespace ContentWarning
                 GUILayout.Label($"<b>Monsters: {monsterList.Length}</b>", GUILayout.Height(25));
                 GUILayout.Space(5);
 
-                monsterScrollPos = GUILayout.BeginScrollView(monsterScrollPos, GUILayout.Width(330), GUILayout.Height(250));
+                // ===== КНОПКА ОБНОВЛЕНИЯ =====
+                GUI.color = new Color(0.3f, 0.8f, 1f);
+                if (GUILayout.Button("🔄 Refresh Monster List", GUILayout.Height(25)))
+                {
+                    RefreshMonsterList();
+                }
+                GUI.color = Color.white;
+                GUILayout.Space(5);
+
+                monsterScrollPos = GUILayout.BeginScrollView(monsterScrollPos, GUILayout.Width(330), GUILayout.Height(180));
 
                 for (int i = 0; i < monsterList.Length; i++)
                 {
                     bool isSelected = selectedMonsterIndex == i;
                     string monsterName = monsterList[i];
 
-                    // Кнопка с названием монстра
                     GUI.backgroundColor = isSelected ? new Color(0.2f, 0.5f, 0.2f) : Color.gray;
 
-                    if (GUILayout.Button(monsterName, GUILayout.Height(30)))
+                    if (GUILayout.Button(monsterName, GUILayout.Height(28)))
                     {
                         selectedMonsterIndex = i;
                         logger.LogInfo($"Selected monster: {monsterName}");
@@ -2681,6 +4008,15 @@ namespace ContentWarning
                 GUILayout.Label($"<b>Items: {itemList.Length}</b>", GUILayout.Height(25));
                 GUILayout.Space(5);
 
+                // ===== КНОПКА ОБНОВЛЕНИЯ СПИСКА =====
+                GUI.color = new Color(0.3f, 0.8f, 1f);
+                if (GUILayout.Button("🔄 Refresh Item List", GUILayout.Height(25)))
+                {
+                    RefreshItemList();
+                }
+                GUI.color = Color.white;
+                GUILayout.Space(5);
+
                 itemsScrollPos = GUILayout.BeginScrollView(itemsScrollPos, GUILayout.Width(330), GUILayout.Height(250));
 
                 for (int i = 0; i < itemList.Length; i++)
@@ -2688,7 +4024,6 @@ namespace ContentWarning
                     bool isSelected = selectedItemIndex == i;
                     string itemName = itemList[i];
 
-                    // Кнопка с названием предмета
                     GUI.backgroundColor = isSelected ? new Color(0.2f, 0.5f, 0.2f) : Color.gray;
 
                     if (GUILayout.Button(itemName, GUILayout.Height(30)))
@@ -2714,7 +4049,7 @@ namespace ContentWarning
             }
             else if (spawnTab == 2)
             {
-                // ===== HATS TAB (Функция #11) =====
+                // ===== HATS TAB =====
                 GUILayout.Label($"<b>Hats: {hatNames.Length}</b>", GUILayout.Height(25));
                 GUILayout.Space(5);
 
@@ -2740,9 +4075,9 @@ namespace ContentWarning
 
                 GUILayout.Space(10);
 
-                // Кнопка для выдачи шляпы себе
+                // === ВЫДАТЬ ШЛЯПУ СЕБЕ ===
                 GUI.color = new Color(1f, 0.8f, 0f);
-                if (GUILayout.Button($"👒 Give {hatNames[selectedHatIndex]} to me", GUILayout.Height(35)))
+                if (GUILayout.Button($"Give {hatNames[selectedHatIndex]} to me", GUILayout.Height(35)))
                 {
                     GiveHatToPlayer(hatNames[selectedHatIndex], Player.localPlayer);
                 }
@@ -2750,9 +4085,9 @@ namespace ContentWarning
 
                 GUILayout.Space(5);
 
-                // Кнопка для выдачи шляпы всем
+                // === ВЫДАТЬ ШЛЯПУ ВСЕМ ===
                 GUI.color = new Color(0.5f, 1f, 0.5f);
-                if (GUILayout.Button($"👒 Give {hatNames[selectedHatIndex]} to ALL", GUILayout.Height(35)))
+                if (GUILayout.Button($"Give {hatNames[selectedHatIndex]} to ALL", GUILayout.Height(35)))
                 {
                     GiveHatToAll(hatNames[selectedHatIndex]);
                 }
@@ -2760,9 +4095,9 @@ namespace ContentWarning
 
                 GUILayout.Space(5);
 
-                // Убрать шляпу
+                // === УБРАТЬ ШЛЯПУ ===
                 GUI.color = Color.red;
-                if (GUILayout.Button("🗑️ Remove Hat from me", GUILayout.Height(30)))
+                if (GUILayout.Button("Remove Hat from me", GUILayout.Height(30)))
                 {
                     RemoveHatFromPlayer(Player.localPlayer);
                 }
@@ -2770,11 +4105,52 @@ namespace ContentWarning
 
                 GUILayout.Space(5);
 
-                if (GUILayout.Button("🗑️ Remove Hats from ALL", GUILayout.Height(30)))
+                if (GUILayout.Button("Remove Hats from ALL", GUILayout.Height(30)))
                 {
                     RemoveHatsFromAll();
                 }
                 GUI.color = Color.white;
+
+                GUILayout.Space(10);
+
+                // ==========================================
+                // ===== НОВЫЕ КНОПКИ =====
+                // ==========================================
+                GUILayout.Label("=== Extra Actions ===", UITheme.Header);
+                GUILayout.Space(5);
+
+                // === РАЗБЛОКИРОВАТЬ ВСЕ ШЛЯПЫ ===
+                GUI.color = new Color(1f, 0.5f, 0f);
+                if (GUILayout.Button("Unlock ALL Hats", GUILayout.Height(35)))
+                {
+                    UnlockAllHats();
+                }
+                GUI.color = Color.white;
+
+                GUILayout.Space(5);
+
+                // === РЕСТОКНУТЬ МАГАЗИН ===
+                if (PhotonNetwork.IsMasterClient)
+                {
+                    GUI.color = new Color(0.3f, 0.8f, 1f);
+                    if (GUILayout.Button("Restock Shop (Host)", GUILayout.Height(35)))
+                    {
+                        ForceRestockShopRPC();
+                    }
+                    GUI.color = Color.white;
+                }
+                else
+                {
+                    GUI.color = Color.gray;
+                    GUILayout.Button("Restock Shop (Host only)", GUILayout.Height(35));
+                    GUI.color = Color.white;
+                }
+
+                GUILayout.Space(5);
+
+                // === ПОКАЗАТЬ КОЛИЧЕСТВО ШЛЯП ===
+                int hatCount = GetAllHats().Count;
+                GUILayout.Label($"Total hats in database: {hatCount}", UITheme.Label);
             }
 
             GUI.DragWindow();
@@ -3901,6 +5277,7 @@ namespace ContentWarning
                     .ToArray();
                 playersUpdateTime = 0f;
             }
+            SyncESPSettings();
 
             foreach (var kvp in godmodePlayers)
             {

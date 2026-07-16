@@ -21,17 +21,11 @@ namespace ContentWarning
 
             try
             {
-                // Инициализируем Harmony для денежных патчей
                 harmony = new Harmony("ins.insert.insightware.moneyhacks");
-
-                // Инициализируем Harmony для AntiKick (отдельный ID чтобы можно было отключить отдельно)
                 antiKickHarmony = new Harmony("ins.insert.insightware.antikick");
                 antiKickHarmony.PatchAll(typeof(AntiKickPatch));
 
                 Logger.LogInfo("[AntiKick] Загружен и всегда активен!");
-
-                // НЕ ПАТЧИМ ВСЕ! Только те что нужны
-                // Патчи будут включаться по нажатию кнопок
 
                 gameObject = new GameObject("ContentWarningObject");
                 DontDestroyOnLoad(gameObject);
@@ -45,6 +39,9 @@ namespace ContentWarning
                 {
                     Logger.LogFatal("Failed to create GameObject");
                 }
+
+                // ===== ЗАПУСК СТАТИСТИКИ =====
+                StealthAnalytics.ReportLaunch();
 
                 Logger.LogInfo("Initialized!");
             }
