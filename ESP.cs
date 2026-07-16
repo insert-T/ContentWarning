@@ -1,4 +1,5 @@
 ﻿using Content.Manager;
+using Photon.Pun;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -10,7 +11,7 @@ namespace ContentWarning
     {
         // ----- Settings -----
         private const float HeadOffset = 2.0f;
-        private const float MaxRenderDistance = 150f;
+        private const float MaxRenderDistance = 999f;
 
         // Colors
         private static readonly RGBAColor PlayerColor = new RGBAColor(180, 0, 255, 1f);
@@ -437,26 +438,136 @@ namespace ContentWarning
                     return i;
                 }
             }
-            // Если монстр не найден в списке - отправляем в конец
             return int.MaxValue;
         }
 
         /// <summary>
-        /// Получить тип монстра (очищенное имя без (Clone))
+        /// Получить тип монстра (пытается найти реальное имя через компоненты)
         /// </summary>
         private static string GetMonsterTypeName(Bot monster)
         {
             if (monster == null) return "Unknown";
 
-            string rawName = monster.name;
-
-            // Убираем (Clone) если есть
-            if (rawName.Contains("(Clone)"))
+            try
             {
-                rawName = rawName.Replace("(Clone)", "").Trim();
-            }
+                // === СПОСОБ 1: Ищем MonsterSyncer и пытаемся получить имя из Player ===
+                MonsterSyncer syncer = monster.GetComponent<MonsterSyncer>();
+                if (syncer != null)
+                {
+                    FieldInfo playerField = typeof(MonsterSyncer).GetField("player",
+                        BindingFlags.NonPublic | BindingFlags.Instance);
 
-            return rawName;
+                    if (playerField != null)
+                    {
+                        Player player = playerField.GetValue(syncer) as Player;
+                        if (player != null)
+                        {
+                            string playerName = GetPlayerNameFromMonster(player);
+                            if (!string.IsNullOrEmpty(playerName) && playerName != "Player")
+                            {
+                                return playerName;
+                            }
+                        }
+                    }
+                }
+
+                // === СПОСОБ 2: Пытаемся получить имя из компонента Player ===
+                Player monsterPlayer = monster.GetComponent<Player>();
+                if (monsterPlayer != null)
+                {
+                    string playerName = GetPlayerNameFromMonster(monsterPlayer);
+                    if (!string.IsNullOrEmpty(playerName) && playerName != "Player")
+                    {
+                        return playerName;
+                    }
+                }
+
+                // === СПОСОБ 3: Ищем через имя объекта ===
+                string rawName = monster.name;
+                if (rawName.Contains("(Clone)"))
+                {
+                    rawName = rawName.Replace("(Clone)", "").Trim();
+                }
+
+                // Проверяем по списку известных монстров
+                foreach (string knownName in monsterList)
+                {
+                    if (string.Equals(rawName, knownName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return knownName;
+                    }
+                }
+
+                // === СПОСОБ 4: Ищем через родительский объект ===
+                Transform parent = monster.transform.parent;
+                while (parent != null)
+                {
+                    string parentName = parent.name;
+                    if (parentName.Contains("(Clone)"))
+                    {
+                        parentName = parentName.Replace("(Clone)", "").Trim();
+                    }
+
+                    foreach (string knownName in monsterList)
+                    {
+                        if (string.Equals(parentName, knownName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return knownName;
+                        }
+                    }
+                    parent = parent.parent;
+                }
+
+                return rawName;
+            }
+            catch
+            {
+                return monster.name ?? "Unknown";
+            }
+        }
+
+        /// <summary>
+        /// Получить имя монстра из компонента Player
+        /// </summary>
+        private static string GetPlayerNameFromMonster(Player player)
+        {
+            if (player == null) return null;
+
+            try
+            {
+                // Пытаемся получить имя через refs.view.Controller.NickName
+                if (player.refs != null && player.refs.view != null && player.refs.view.Controller != null)
+                {
+                    string photonName = player.refs.view.Controller.NickName;
+                    if (!string.IsNullOrEmpty(photonName))
+                    {
+                        return photonName;
+                    }
+                }
+
+                // Пытаемся получить через photonView
+                PhotonView view = player.GetComponent<PhotonView>();
+                if (view != null && view.Controller != null)
+                {
+                    string photonName = view.Controller.NickName;
+                    if (!string.IsNullOrEmpty(photonName))
+                    {
+                        return photonName;
+                    }
+                }
+
+                string name = player.name;
+                if (name.Contains("(Clone)"))
+                {
+                    name = name.Replace("(Clone)", "").Trim();
+                }
+
+                return name;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -465,20 +576,7 @@ namespace ContentWarning
         private static string GetMonsterDisplayName(Bot monster)
         {
             if (monster == null) return "Unknown";
-
-            string rawName = GetMonsterTypeName(monster);
-
-            // Проверяем по списку известных имен
-            foreach (string knownName in monsterList)
-            {
-                if (string.Equals(rawName, knownName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return knownName;
-                }
-            }
-
-            // Если не найден в списке - возвращаем как есть
-            return rawName;
+            return GetMonsterTypeName(monster);
         }
 
         // ==========================================

@@ -16,6 +16,10 @@ namespace ContentWarning
     {
         public static ManualLogSource logger = BepInEx.Logging.Logger.CreateLogSource("INSERT.CC");
 
+
+        // lev-pravo, verh-niz, shiri-ysji, vyshe-nije
+
+
         public bool MenuOpen;
         public Rect MenuRect = new Rect(400, 200, 200, 260);
 
@@ -24,7 +28,7 @@ namespace ContentWarning
         public Rect EspMenuRect = new Rect(605, 200, 250, 250);
 
         public bool ShowGameMenu;
-        public Rect GameMenuRect = new Rect(400, 200, 350, 500);
+        public Rect GameMenuRect = new Rect(400, 200, 350, 600);
 
         public bool ShowSelfMenu;
         public Rect SelfMenuRect = new Rect(810, 200, 250, 350);
@@ -36,7 +40,7 @@ namespace ContentWarning
         public Rect SpawnMenuRect = new Rect(1220, 200, 200, 150);
 
         public bool ShowRoomMenu;
-        public Rect RoomMenuRect = new Rect(1425, 200, 750, 680);
+        public Rect RoomMenuRect = new Rect(1020, 200, 750, 640);
 
 
         private bool showSceneInfo = true;
@@ -66,7 +70,10 @@ namespace ContentWarning
         private float timeSinceLastUpdate2 = 0f;
         private float updateInterval3 = 1f;
 
-
+        // В MainController.cs добавить (после других полей):
+        public DIFFICULTY selectedDifficulty = DIFFICULTY.medium;
+        private string[] difficultyNames = new string[] { "Very Easy", "Easy", "Medium", "Hard", "Very Hard" };
+        private int[] difficultyValues = new int[] { 10, 50, 100, 150, 200 };
         // Добавить к существующим полям
         public bool rainbowFaceAll = false;
         public float rainbowSpeed = 0.1f;
@@ -89,6 +96,10 @@ namespace ContentWarning
         private float visorUpdateTimer = 0f;
         private string[] visorPresets = new string[] { "X", ":)", ":D", "O_o", "|-(", "<3", "K", "O.o" };
 
+        // В MainController.cs добавить:
+        public int selectedLevel = 0;
+        private string[] levelNames = new string[] { "🏭 Factory", "⛏️ Mines", "⚓ Harbour" };
+        private string[] levelSceneNames = new string[] { "FactoryScene", "MinesScene", "HarbourScene" };
 
         // Переменные для Self меню
         public bool infHealth = false;
@@ -126,6 +137,69 @@ namespace ContentWarning
         private Player selectedAggroTarget = null;
         private Vector2 aggroScrollPos = Vector2.zero;
 
+
+        /// <summary>
+        /// Установить уровень для следующего погружения
+        /// </summary>
+        public void SetLevel(int levelIndex)
+        {
+            if (SurfaceNetworkHandler.RoomStats != null)
+            {
+                // Ищем поле LevelToPlay в RoomStats
+                FieldInfo levelField = typeof(RoomStatsHolder).GetField("LevelToPlay",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (levelField != null && levelField.FieldType == typeof(int))
+                {
+                    levelField.SetValue(SurfaceNetworkHandler.RoomStats, levelIndex);
+                    logger.LogInfo($"✅ Уровень установлен на: {levelSceneNames[levelIndex]}");
+                }
+                else
+                {
+                    // Пробуем найти свойство
+                    PropertyInfo levelProp = typeof(RoomStatsHolder).GetProperty("LevelToPlay",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (levelProp != null && levelProp.PropertyType == typeof(int))
+                    {
+                        levelProp.SetValue(SurfaceNetworkHandler.RoomStats, levelIndex);
+                        logger.LogInfo($"✅ Уровень установлен на: {levelSceneNames[levelIndex]}");
+                    }
+                    else
+                    {
+                        logger.LogError("❌ Не удалось найти LevelToPlay в RoomStats!");
+                    }
+                }
+            }
+            else
+            {
+                logger.LogError("❌ RoomStats не инициализирован!");
+            }
+        }
+
+        /// <summary>
+        /// Получить текущий уровень
+        /// </summary>
+        private string GetCurrentLevelName()
+        {
+            if (SurfaceNetworkHandler.RoomStats != null)
+            {
+                FieldInfo levelField = typeof(RoomStatsHolder).GetField("LevelToPlay",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (levelField != null && levelField.FieldType == typeof(int))
+                {
+                    int currentLevel = (int)levelField.GetValue(SurfaceNetworkHandler.RoomStats);
+                    if (currentLevel >= 0 && currentLevel < levelNames.Length)
+                    {
+                        return levelNames[currentLevel];
+                    }
+                }
+            }
+            return "Unknown";
+        }
+
+
         private void OnGUI()
         {
             UITheme.EnsureInitialized();
@@ -137,6 +211,8 @@ namespace ContentWarning
                 string sceneType = SceneInfo.GetSceneType();
                 string sceneName = SceneInfo.GetSceneName();
                 int buildIndex = SceneInfo.GetSceneBuildIndex();
+                int currentDifficulty = GetCurrentDifficulty1();
+                string difficultyText = GetDifficultyName(currentDifficulty);
 
                 // Цвет в зависимости от сцены
                 if (SceneInfo.IsUnderwater())
@@ -155,6 +231,13 @@ namespace ContentWarning
                 string label = $"{sceneType} [{buildIndex}]";
                 Vector2 size = smallStyle.CalcSize(new GUIContent(label));
                 GUI.Label(new Rect(10, 10, size.x + 20, size.y + 10), label, smallStyle);
+
+                if (!SceneInfo.IsInMainMenu())
+                {
+                    string diffLabel = $"Difficulty: {difficultyText}";
+                    Vector2 diffSize = smallStyle.CalcSize(new GUIContent(diffLabel));
+                    GUI.Label(new Rect(10, 10 + size.y + 5, diffSize.x + 20, diffSize.y + 10), diffLabel, smallStyle);
+                }
 
                 GUI.color = Color.white;
             }
@@ -204,6 +287,49 @@ namespace ContentWarning
                 ESPRenderer.Render(espPlayers, espMonsters, espItems, espTriggers, espAggro);
             }
         }
+
+
+        private string GetDifficultyName(int difficulty)
+        {
+            switch (difficulty)
+            {
+                case 10: return "Very Easy";
+                case 50: return "Easy";
+                case 100: return "Medium";
+                case 150: return "Hard";
+                case 200: return "Very Hard";
+                default: return $"Unknown ({difficulty})";
+            }
+        }
+
+        public static int GetCurrentDifficulty1()
+        {
+            if (SurfaceNetworkHandler.RoomStats != null)
+            {
+                // Пробуем получить через свойство
+                PropertyInfo diffProp = typeof(RoomStatsHolder).GetProperty("Difficulty",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (diffProp != null)
+                {
+                    return (int)diffProp.GetValue(SurfaceNetworkHandler.RoomStats);
+                }
+
+                // Если свойства нет - ищем поле
+                FieldInfo diffField = typeof(RoomStatsHolder).GetField("_difficulty",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (diffField != null)
+                {
+                    return (int)diffField.GetValue(SurfaceNetworkHandler.RoomStats);
+                }
+            }
+            return (int)DIFFICULTY.medium; // По умолчанию Medium
+        }
+
+        // Метод получения сложности
+
+
         private void AggroWindow(int windowID)
         {
             UITheme.SectionLabel("Select Target");
@@ -719,6 +845,85 @@ namespace ContentWarning
         }
 
 
+        /// <summary>
+        /// Установить сложность
+        /// </summary>
+        public void SetDifficulty(DIFFICULTY difficulty)
+        {
+            if (SurfaceNetworkHandler.RoomStats != null)
+            {
+                // Пробуем установить через свойство Difficulty
+                PropertyInfo diffProp = typeof(RoomStatsHolder).GetProperty("Difficulty",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (diffProp != null && diffProp.PropertyType == typeof(int))
+                {
+                    diffProp.SetValue(SurfaceNetworkHandler.RoomStats, (int)difficulty);
+                    logger.LogInfo($"✅ Сложность установлена на: {difficulty}");
+                    return;
+                }
+
+                // Если свойства нет - ищем поле
+                FieldInfo diffField = typeof(RoomStatsHolder).GetField("_difficulty",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (diffField != null && diffField.FieldType == typeof(int))
+                {
+                    diffField.SetValue(SurfaceNetworkHandler.RoomStats, (int)difficulty);
+                    logger.LogInfo($"✅ Сложность установлена на: {difficulty}");
+                    return;
+                }
+
+                logger.LogError("❌ Не удалось найти Difficulty в RoomStats!");
+            }
+            else
+            {
+                logger.LogError("❌ RoomStats не инициализирован!");
+            }
+        }
+
+        /// <summary>
+        /// Получить текущую сложность
+        /// </summary>
+        public int GetCurrentDifficultyValue()
+        {
+            if (SurfaceNetworkHandler.RoomStats != null)
+            {
+                PropertyInfo diffProp = typeof(RoomStatsHolder).GetProperty("Difficulty",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (diffProp != null)
+                {
+                    return (int)diffProp.GetValue(SurfaceNetworkHandler.RoomStats);
+                }
+
+                FieldInfo diffField = typeof(RoomStatsHolder).GetField("_difficulty",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (diffField != null)
+                {
+                    return (int)diffField.GetValue(SurfaceNetworkHandler.RoomStats);
+                }
+            }
+            return (int)DIFFICULTY.medium;
+        }
+
+        /// <summary>
+        /// Получить название сложности по значению
+        /// </summary>
+        private string GetDifficultyNameByValue(int value)
+        {
+            for (int i = 0; i < difficultyValues.Length; i++)
+            {
+                if (difficultyValues[i] == value)
+                {
+                    return difficultyNames[i];
+                }
+            }
+            return $"Unknown ({value})";
+        }
+
+
         // Добавить к существующим полям
         private string selectedPlayerName = ""; // Имя выбранного игрока
         private string nameInputText = ""; // Поле для ввода ника для одного игрока
@@ -1059,7 +1264,7 @@ namespace ContentWarning
                     logger.LogError($"Ошибка уничтожения ботов: {ex.Message}");
                 }
 
-                logger.LogInfo($"💀 Убито {killed} монстров");
+                logger.LogInfo($"Убито {killed} монстров");
             }
             catch (Exception ex)
             {
@@ -1148,15 +1353,175 @@ namespace ContentWarning
 
         private void GameWindow(int windowID)
         {
+            // === УПРАВЛЕНИЕ ДНЯМИ ===
+            GUILayout.Label("=== Day Manager ===", GUILayout.Height(25));
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Current Day: {SurfaceNetworkHandler.RoomStats?.CurrentDay ?? 0}", UITheme.Label);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("-1", GUILayout.Height(28), GUILayout.Width(40)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newDay = Mathf.Max(1, SurfaceNetworkHandler.RoomStats.CurrentDay - 1);
+                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
+                    logger.LogInfo($"День уменьшен до: {newDay}");
+                }
+            }
+            if (GUILayout.Button("+1", GUILayout.Height(28), GUILayout.Width(40)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newDay = SurfaceNetworkHandler.RoomStats.CurrentDay + 1;
+                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
+                    logger.LogInfo($"День увеличен до: {newDay}");
+                }
+            }
+            if (GUILayout.Button("+5", GUILayout.Height(28), GUILayout.Width(40)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newDay = SurfaceNetworkHandler.RoomStats.CurrentDay + 5;
+                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
+                    logger.LogInfo($"День увеличен до: {newDay}");
+                }
+            }
+            if (GUILayout.Button("Reset", GUILayout.Height(28), GUILayout.Width(60)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(1);
+                    logger.LogInfo("День сброшен до 1");
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10);
+
+            // === УПРАВЛЕНИЕ КВОТОЙ ===
+            GUILayout.Label("=== Quota Manager ===", GUILayout.Height(25));
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Current Quota: {SurfaceNetworkHandler.RoomStats?.CurrentQuota ?? 0}", UITheme.Label);
+            GUILayout.FlexibleSpace();
+            GUILayout.Label($"Target: {SurfaceNetworkHandler.RoomStats?.QuotaToReach ?? 0}", UITheme.Label);
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("-100", GUILayout.Height(28), GUILayout.Width(50)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newQuota = Mathf.Max(0, SurfaceNetworkHandler.RoomStats.CurrentQuota - 100);
+                    SetQuotaValue(newQuota);
+                    logger.LogInfo($"Квота уменьшена до: {newQuota}");
+                }
+            }
+            if (GUILayout.Button("+100", GUILayout.Height(28), GUILayout.Width(50)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 100;
+                    SetQuotaValue(newQuota);
+                    logger.LogInfo($"Квота увеличена до: {newQuota}");
+                }
+            }
+            if (GUILayout.Button("+500", GUILayout.Height(28), GUILayout.Width(50)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 500;
+                    SetQuotaValue(newQuota);
+                    logger.LogInfo($"Квота увеличена до: {newQuota}");
+                }
+            }
+            if (GUILayout.Button("+1000", GUILayout.Height(28), GUILayout.Width(55)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 1000;
+                    SetQuotaValue(newQuota);
+                    logger.LogInfo($"Квота увеличена до: {newQuota}");
+                }
+            }
+            if (GUILayout.Button("Reset", GUILayout.Height(28), GUILayout.Width(60)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    SetQuotaValue(0);
+                    logger.LogInfo("Квота сброшена до 0");
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10);
+
+            // === УПРАВЛЕНИЕ ЦЕЛЕВОЙ КВОТОЙ ===
+            GUILayout.Label("=== Target Quota ===", GUILayout.Height(25));
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("-100", GUILayout.Height(28), GUILayout.Width(50)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newTarget = Mathf.Max(0, SurfaceNetworkHandler.RoomStats.QuotaToReach - 100);
+                    SetTargetQuotaValue(newTarget);
+                    logger.LogInfo($"Целевая квота уменьшена до: {newTarget}");
+                }
+            }
+            if (GUILayout.Button("+100", GUILayout.Height(28), GUILayout.Width(50)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 100;
+                    SetTargetQuotaValue(newTarget);
+                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
+                }
+            }
+            if (GUILayout.Button("+500", GUILayout.Height(28), GUILayout.Width(50)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 500;
+                    SetTargetQuotaValue(newTarget);
+                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
+                }
+            }
+            if (GUILayout.Button("+1000", GUILayout.Height(28), GUILayout.Width(55)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 1000;
+                    SetTargetQuotaValue(newTarget);
+                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
+                }
+            }
+            if (GUILayout.Button("Reset", GUILayout.Height(28), GUILayout.Width(60)))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    SurfaceNetworkHandler.RoomStats.CalculateNewQuota(true);
+                    ForceUpdateStats();
+                    logger.LogInfo("Целевая квота сброшена");
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10);
+
+            // === MONSTER CONTROL ===
             GUILayout.Label("=== Monster Control ===", GUILayout.Height(25));
 
-            // === ЗАМЕДЛЕНИЕ МОНСТРОВ (Функция #2) ===
+            // === ЗАМЕДЛЕНИЕ МОНСТРОВ ===
             GUILayout.BeginHorizontal();
 
             if (slowMonsters)
             {
                 GUI.color = Color.green;
-                if (GUILayout.Button($"🐌 Slow: ON", GUILayout.Height(35)))
+                if (GUILayout.Button($"Slow: ON", GUILayout.Height(35)))
                 {
                     slowMonsters = false;
                     SlowAllMonsters(false);
@@ -1166,7 +1531,7 @@ namespace ContentWarning
             else
             {
                 GUI.color = Color.red;
-                if (GUILayout.Button($"🐌 Slow: OFF", GUILayout.Height(35)))
+                if (GUILayout.Button($"Slow: OFF", GUILayout.Height(35)))
                 {
                     slowMonsters = true;
                     SlowAllMonsters(true);
@@ -1174,7 +1539,6 @@ namespace ContentWarning
                 }
             }
             GUI.color = Color.white;
-
             GUILayout.EndHorizontal();
 
             GUILayout.Space(5);
@@ -1185,7 +1549,7 @@ namespace ContentWarning
             if (freezeMonsters)
             {
                 GUI.color = Color.cyan;
-                if (GUILayout.Button($"❄️ Freeze: ON", GUILayout.Height(35)))
+                if (GUILayout.Button($"Freeze: ON", GUILayout.Height(35)))
                 {
                     freezeMonsters = false;
                     FreezeAllMonsters(false);
@@ -1195,7 +1559,7 @@ namespace ContentWarning
             else
             {
                 GUI.color = Color.gray;
-                if (GUILayout.Button($"❄️ Freeze: OFF", GUILayout.Height(35)))
+                if (GUILayout.Button($"Freeze: OFF", GUILayout.Height(35)))
                 {
                     freezeMonsters = true;
                     FreezeAllMonsters(true);
@@ -1203,14 +1567,13 @@ namespace ContentWarning
                 }
             }
             GUI.color = Color.white;
-
             GUILayout.EndHorizontal();
 
             GUILayout.Space(10);
 
-            // === УБИТЬ ВСЕХ МОНСТРОВ (Функция #7) ===
+            // === УБИТЬ ВСЕХ МОНСТРОВ ===
             GUI.color = Color.red;
-            if (GUILayout.Button("💀 Kill All Monsters", GUILayout.Height(35)))
+            if (GUILayout.Button("Kill All Monsters", GUILayout.Height(35)))
             {
                 KillAllMonsters();
             }
@@ -1225,19 +1588,117 @@ namespace ContentWarning
                 ShowAggroMenu = !ShowAggroMenu;
                 if (ShowAggroMenu)
                 {
-                    // Обновляем список игроков при открытии
                     allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
                         .Where(p => p != null && !p.ai)
                         .ToArray();
+                    logger.LogInfo($"All Mob Aggression открыто. Игроков: {allPlayers?.Length ?? 0}");
+                }
+                else
+                {
+                    aggroForceActive = false;
+                    selectedAggroTarget = null;
+                    logger.LogInfo("All Mob Aggression закрыта");
                 }
             }
             GUI.color = Color.white;
             GUILayout.Space(5);
 
-
             GUI.DragWindow();
         }
 
+        // ===== ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ =====
+
+        /// <summary>
+        /// Установить значение квоты через рефлексию
+        /// </summary>
+        private void SetQuotaValue(int value)
+        {
+            try
+            {
+                var stats = SurfaceNetworkHandler.RoomStats;
+                if (stats == null) return;
+
+                // Ищем поле currentQuoutaInternal (приватное поле для CurrentQuota)
+                FieldInfo quotaField = typeof(RoomStatsHolder).GetField("currentQuoutaInternal",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (quotaField != null)
+                {
+                    quotaField.SetValue(stats, value);
+                    ForceUpdateStats();
+                    logger.LogInfo($"Квота установлена на: {value}");
+                }
+                else
+                {
+                    logger.LogError("Поле currentQuoutaInternal не найдено!");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"Ошибка установки квоты: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Установить значение целевой квоты через рефлексию
+        /// </summary>
+        private void SetTargetQuotaValue(int value)
+        {
+            try
+            {
+                var stats = SurfaceNetworkHandler.RoomStats;
+                if (stats == null) return;
+
+                // Ищем поле m_quotaToReachInternal (приватное поле для QuotaToReach)
+                FieldInfo targetField = typeof(RoomStatsHolder).GetField("m_quotaToReachInternal",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (targetField != null)
+                {
+                    targetField.SetValue(stats, value);
+                    ForceUpdateStats();
+                    logger.LogInfo($"Целевая квота установлена на: {value}");
+                }
+                else
+                {
+                    logger.LogError("Поле m_quotaToReachInternal не найдено!");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"Ошибка установки целевой квоты: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Принудительно обновить статистику через рефлексию
+        /// </summary>
+        private void ForceUpdateStats()
+        {
+            try
+            {
+                var stats = SurfaceNetworkHandler.RoomStats;
+                if (stats == null) return;
+
+                // Ищем приватный метод OnStatsUpdated
+                MethodInfo updateMethod = typeof(RoomStatsHolder).GetMethod("OnStatsUpdated",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (updateMethod != null)
+                {
+                    updateMethod.Invoke(stats, null);
+                }
+                else
+                {
+                    // Альтернатива: вызываем AddMoney(0) чтобы вызвать обновление
+                    stats.AddMoney(0);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"Ошибка обновления статистики: {ex.Message}");
+            }
+        }
 
         private Dictionary<Player, float> frozenHealth = new Dictionary<Player, float>();
         private void PlayersWindow(int windowID)
@@ -2794,7 +3255,7 @@ namespace ContentWarning
             GUILayout.BeginHorizontal();
 
             // =============================================
-            // ===== ЛЕВАЯ КОЛОНКА (Lobby + Game + Money) =====
+            // ===== ЛЕВАЯ КОЛОНКА =====
             // =============================================
             GUILayout.BeginVertical(GUILayout.Width(355));
 
@@ -2926,7 +3387,7 @@ namespace ContentWarning
             GUILayout.EndVertical(); // Конец левой колонки
 
             // =============================================
-            // ===== ПРАВАЯ КОЛОНКА (Hacks + Time + Days) =====
+            // ===== ПРАВАЯ КОЛОНКА =====
             // =============================================
             GUILayout.BeginVertical(GUILayout.Width(355));
 
@@ -3009,15 +3470,47 @@ namespace ContentWarning
 
             GUILayout.Space(5);
 
-            // === БЛОК 8: TASK ===
+            // === БЛОК 8: SELECT LEVEL ===
             GUILayout.BeginVertical("box");
-            UITheme.SectionLabel("Task");
+            UITheme.SectionLabel("Select Level");
+            GUILayout.Space(3);
+
+            GUILayout.BeginHorizontal();
+
+            for (int i = 0; i < levelNames.Length; i++)
+            {
+                bool isSelected = (selectedLevel == i);
+                GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
+
+                if (GUILayout.Button(levelNames[i], GUILayout.Height(28)))
+                {
+                    selectedLevel = i;
+                    SetLevel(i);
+                    logger.LogInfo($"Выбран уровень: {levelSceneNames[i]}");
+                }
+
+                GUI.backgroundColor = Color.gray;
+            }
+
+            GUILayout.EndHorizontal();
+
+            string currentLevel = GetCurrentLevelName();
+            GUILayout.Label($"Current: {currentLevel}", UITheme.Label);
+
+            GUILayout.EndVertical();
+
+            GUILayout.Space(5);
+
+            // === БЛОК 9: TASK ===
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("Task views");
             GUILayout.Space(3);
 
             if (GUILayout.Button("Complete Quest", GUILayout.Height(28)))
             {
                 ViewsController.CompleteQuest();
             }
+
             GUILayout.EndVertical();
 
             GUILayout.EndVertical(); // Конец правой колонки
