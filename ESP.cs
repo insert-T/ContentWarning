@@ -44,7 +44,7 @@ namespace ContentWarning
         // ==========================================
         // ===== ЦВЕТА =====
         // ==========================================
-        private static readonly RGBAColor PlayerColor = new RGBAColor(255, 182, 193, 1f); // Розовый
+        private static readonly RGBAColor PlayerColor = new RGBAColor(255, 105, 180, 1f); // Ярко-розовый (Hot Pink)/ Розовый
         private static readonly RGBAColor MonsterColor = new RGBAColor(255, 0, 0, 1f);
         private static readonly RGBAColor TriggerColor = new RGBAColor(0, 255, 255, 1f);
         private static readonly RGBAColor ItemColor = new RGBAColor(255, 255, 0, 1f);

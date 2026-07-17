@@ -84,6 +84,10 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>H:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\UnityEngine.AnimationModule.dll</HintPath>
     </Reference>
+    <Reference Include="UnityEngine.AudioModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>H:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
+    </Reference>
     <Reference Include="UnityEngine.ClothModule">
       <HintPath>F:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\UnityEngine.ClothModule.dll</HintPath>
     </Reference>
@@ -133,6 +137,7 @@
     <Compile Include="Render.cs" />
     <Compile Include="SceneInfo.cs" />
     <Compile Include="SUT2.cs" />
+    <Compile Include="TrollFunctions.cs" />
     <Compile Include="UITheme.cs" />
     <Compile Include="Update.cs" />
     <Compile Include="ViewsController.cs" />

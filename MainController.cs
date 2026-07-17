@@ -4,6 +4,7 @@ using DefaultNamespace;
 using Photon.Pun;
 using Photon.Realtime;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -69,6 +70,17 @@ namespace ContentWarning
         private List<VideoCamera> videoCameras;
         private float timeSinceLastUpdate2 = 0f;
         private float updateInterval3 = 1f;
+
+
+        // ===== TROLL MENU =====
+        public bool ShowTrollMenu;
+        public Rect TrollMenuRect = new Rect(400, 200, 400, 550);
+        private Vector2 trollScrollPos = Vector2.zero;
+        private Player selectedTrollTarget = null;
+        private float trollUpdateTimer = 0f;
+        private bool savedTrollState;
+        private string[] trollEmoteNames = new string[] { "Dance4TokTok", "JumpJack", "Handstand", "HalfBackflip", "PushUp", "ThumbsUp", "Peace", "Shrug" };
+        private string[] trollNameSpam = new string[] { "Noob", "LOL", "XD", "Fail", "EZ", "GG", "Hacker", "Cheater" };
 
         // В MainController.cs добавить (после других полей):
         public DIFFICULTY selectedDifficulty = DIFFICULTY.medium;
@@ -246,7 +258,11 @@ namespace ContentWarning
             {
                 MenuRect = GUILayout.Window(1, MenuRect, MainWindow, "Insightware | INSERT", UITheme.Window());
             }
-
+            // В методе OnGUI(), после других меню:
+            if (ShowTrollMenu)
+            {
+                TrollMenuRect = GUILayout.Window(10, TrollMenuRect, TrollWindow, "🎭 Troll Menu | Insightware", UITheme.Window());
+            }
             // Дополнительные меню
             if (ShowEspMenu)
             {
@@ -710,6 +726,7 @@ namespace ContentWarning
             ShowSelfMenu = GUILayout.Toggle(ShowSelfMenu, " Self", GUILayout.Height(30));
             ShowPlayersMenu = GUILayout.Toggle(ShowPlayersMenu, " Players", GUILayout.Height(30));
             ShowEspMenu = GUILayout.Toggle(ShowEspMenu, " ESP", GUILayout.Height(30));
+            ShowTrollMenu = GUILayout.Toggle(ShowTrollMenu, " Troll", GUILayout.Height(30));
             ShowVisorMenu = GUILayout.Toggle(ShowVisorMenu, " Visor changer", GUILayout.Height(30));
             ShowSpawnMenu = GUILayout.Toggle(ShowSpawnMenu, " Spawn", GUILayout.Height(30));
             ShowRoomMenu = GUILayout.Toggle(ShowRoomMenu, " Room", GUILayout.Height(30));
@@ -718,18 +735,441 @@ namespace ContentWarning
             GUI.DragWindow();
         }
 
+
+
+
+
+        /// <summary>
+        /// Окно Troll Menu
+        /// </summary>
+        private void TrollWindow(int windowID)
+        {
+            // Обновляем список игроков
+            if (Time.time - trollUpdateTimer > 1f)
+            {
+                allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
+                    .Where(p => p != null && !p.ai)
+                    .ToArray();
+                trollUpdateTimer = Time.time;
+            }
+
+            // ==========================================
+            // ===== ВЫБОР ЦЕЛИ =====
+            // ==========================================
+            GUILayout.Label("=== Select Target ===", UITheme.Header);
+            GUILayout.Space(3);
+
+            trollScrollPos = GUILayout.BeginScrollView(trollScrollPos, GUILayout.Width(380), GUILayout.Height(100));
+
+            if (allPlayers != null && allPlayers.Length > 0)
+            {
+                foreach (Player player in allPlayers)
+                {
+                    if (player == null || player.ai) continue;
+
+                    bool isLocal = player == Player.localPlayer;
+                    bool isSelected = selectedTrollTarget == player;
+                    string playerName = GetPlayerName(player);
+                    string status = isLocal ? " (YOU)" : "";
+
+                    GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
+
+                    if (GUILayout.Button($"{playerName}{status}", GUILayout.Height(25)))
+                    {
+                        selectedTrollTarget = player;
+                        logger.LogInfo($"🎯 Выбран {playerName} для троллинга");
+                    }
+
+                    GUI.backgroundColor = Color.gray;
+                }
+            }
+            else
+            {
+                GUILayout.Label("No players found", UITheme.Label);
+            }
+
+            GUILayout.EndScrollView();
+
+            GUILayout.Space(5);
+
+            if (selectedTrollTarget == null)
+            {
+                GUI.color = Color.yellow;
+                GUILayout.Label("⚠️ Select a player first!", UITheme.Label);
+                GUI.color = Color.white;
+                GUI.DragWindow();
+                return;
+            }
+
+            string targetName = GetPlayerName(selectedTrollTarget);
+            bool isLocalTarget = selectedTrollTarget == Player.localPlayer;
+
+            GUILayout.Label($"🎯 Target: {targetName}{(isLocalTarget ? " (YOU)" : "")}", UITheme.Header);
+            GUILayout.Space(5);
+
+            // ==========================================
+            // ===== РАЗДЕЛ 1: ТЕЛЕПОРТЫ =====
+            // ==========================================
+            GUILayout.Label("=== Teleport ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            if (GUILayout.Button("⬆️ Up 50m", GUILayout.Height(28)))
+            {
+                TrollFunctions.TeleportUp(selectedTrollTarget, 50f);
+            }
+
+            if (GUILayout.Button("⬇️ Under Map", GUILayout.Height(28)))
+            {
+                TrollFunctions.TeleportUnderMap(selectedTrollTarget);
+            }
+
+            if (GUILayout.Button("🎲 Random", GUILayout.Height(28)))
+            {
+                TrollFunctions.TeleportRandom(selectedTrollTarget);
+            }
+
+            if (GUILayout.Button("📍 To Me", GUILayout.Height(28)))
+            {
+                TrollFunctions.TeleportToMe(selectedTrollTarget);
+            }
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // ==========================================
+            // ===== РАЗДЕЛ 2: ФИЗИКА =====
+            // ==========================================
+            GUILayout.Label("=== Physics ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            if (GUILayout.Button("💥 Launch", GUILayout.Height(28)))
+            {
+                TrollFunctions.LaunchPlayer(selectedTrollTarget, 1250f);
+            }
+
+            if (GUILayout.Button("🚀 Launch Up", GUILayout.Height(28)))
+            {
+                TrollFunctions.LaunchUp(selectedTrollTarget, 1250f);
+            }
+
+            if (GUILayout.Button("🧊 Freeze", GUILayout.Height(28)))
+            {
+                TrollFunctions.FreezePlayer(selectedTrollTarget, true);
+            }
+
+            if (GUILayout.Button("🧊 Unfreeze", GUILayout.Height(28)))
+            {
+                TrollFunctions.FreezePlayer(selectedTrollTarget, false);
+            }
+
+            GUILayout.EndHorizontal();
+
+            // ==========================================
+            // ===== РАЗДЕЛ: RAGDOLL =====
+            // ==========================================
+            GUILayout.Label("=== Ragdoll ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            GUI.color = new Color(1f, 0.3f, 0.3f);
+            if (GUILayout.Button("💀 Ragdoll", GUILayout.Height(28)))
+            {
+                TrollFunctions.EnableRagdoll(selectedTrollTarget);
+            }
+            GUI.color = Color.white;
+
+            GUI.color = new Color(0.3f, 0.8f, 0.3f);
+            if (GUILayout.Button("🔄 Restore", GUILayout.Height(28)))
+            {
+                TrollFunctions.DisableRagdoll(selectedTrollTarget);
+            }
+            GUI.color = Color.white;
+
+            if (GUILayout.Button("💀💥 Launch", GUILayout.Height(28)))
+            {
+                TrollFunctions.RagdollLaunch(selectedTrollTarget, 300f);
+            }
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+
+            GUI.color = new Color(1f, 0.2f, 0.2f);
+            if (GUILayout.Button("💀💥 EXPLODE", GUILayout.Height(28)))
+            {
+                TrollFunctions.RagdollExplosion(selectedTrollTarget, 400f);
+            }
+            GUI.color = Color.white;
+
+            GUI.color = new Color(0.3f, 0.5f, 1f);
+            if (GUILayout.Button("💀🚀 Fly Up", GUILayout.Height(28)))
+            {
+                TrollFunctions.RagdollUp(selectedTrollTarget, 300f);
+            }
+            GUI.color = Color.white;
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+
+            if (GUILayout.Button("🌌 No Gravity", GUILayout.Height(28)))
+            {
+                TrollFunctions.DisableGravity(selectedTrollTarget, true);
+            }
+
+            if (GUILayout.Button("🌌 Gravity On", GUILayout.Height(28)))
+            {
+                TrollFunctions.DisableGravity(selectedTrollTarget, false);
+            }
+
+            if (GUILayout.Button("⚡ Gravity x10", GUILayout.Height(28)))
+            {
+                TrollFunctions.SetGravityScale(selectedTrollTarget, 10f);
+            }
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // ==========================================
+            // ===== РАЗДЕЛ 3: ЗДОРОВЬЕ =====
+            // ==========================================
+            GUILayout.Label("=== Health ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            if (GUILayout.Button("💉 Damage 10", GUILayout.Height(28)))
+            {
+                TrollFunctions.DamagePlayer(selectedTrollTarget, 10f);
+            }
+
+            if (GUILayout.Button("💉 Damage 50", GUILayout.Height(28)))
+            {
+                TrollFunctions.DamagePlayer(selectedTrollTarget, 50f);
+            }
+
+            if (GUILayout.Button("💀 Kill", GUILayout.Height(28)))
+            {
+                TrollFunctions.KillPlayer(selectedTrollTarget);
+            }
+
+            if (GUILayout.Button("💚 Heal", GUILayout.Height(28)))
+            {
+                TrollFunctions.HealPlayer(selectedTrollTarget, 100f);
+            }
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // ==========================================
+            // ===== РАЗДЕЛ 4: ВИЗУАЛ =====
+            // ==========================================
+            GUILayout.Label("=== Visual ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            if (GUILayout.Button("👻 Invisible", GUILayout.Height(28)))
+            {
+                TrollFunctions.SetInvisible(selectedTrollTarget, true);
+            }
+
+            if (GUILayout.Button("👻 Visible", GUILayout.Height(28)))
+            {
+                TrollFunctions.SetInvisible(selectedTrollTarget, false);
+            }
+
+            if (GUILayout.Button("📏 Scale 2x", GUILayout.Height(28)))
+            {
+                TrollFunctions.SetScale(selectedTrollTarget, 2f);
+            }
+
+            if (GUILayout.Button("📏 Scale 0.5x", GUILayout.Height(28)))
+            {
+                TrollFunctions.SetScale(selectedTrollTarget, 0.5f);
+            }
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+
+            if (GUILayout.Button("🔄 Flip", GUILayout.Height(28)))
+            {
+                TrollFunctions.FlipPlayer(selectedTrollTarget);
+            }
+
+            if (GUILayout.Button("📏 Reset Scale", GUILayout.Height(28)))
+            {
+                TrollFunctions.SetScale(selectedTrollTarget, 1f);
+            }
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // ==========================================
+            // ===== РАЗДЕЛ 5: ЭМОЦИИ =====
+            // ==========================================
+            GUILayout.Label("=== Emotes ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            // Кнопки с эмоциями
+            for (int i = 0; i < Mathf.Min(trollEmoteNames.Length, 4); i++)
+            {
+                string emote = trollEmoteNames[i];
+                if (GUILayout.Button(emote, GUILayout.Height(25)))
+                {
+                    TrollFunctions.ForceEmoteByName(selectedTrollTarget, emote, 2f);
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            for (int i = 4; i < trollEmoteNames.Length; i++)
+            {
+                string emote = trollEmoteNames[i];
+                if (GUILayout.Button(emote, GUILayout.Height(25)))
+                {
+                    TrollFunctions.ForceEmoteByName(selectedTrollTarget, emote, 2f);
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // ==========================================
+            // ===== РАЗДЕЛ 6: НИКНЕЙМ =====
+            // ==========================================
+            GUILayout.Label("=== Nickname ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            // Быстрые ники
+            for (int i = 0; i < Mathf.Min(trollNameSpam.Length, 4); i++)
+            {
+                string name = trollNameSpam[i];
+                if (GUILayout.Button(name, GUILayout.Height(25)))
+                {
+                    TrollFunctions.ChangeName(selectedTrollTarget, name);
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            for (int i = 4; i < trollNameSpam.Length; i++)
+            {
+                string name = trollNameSpam[i];
+                if (GUILayout.Button(name, GUILayout.Height(25)))
+                {
+                    TrollFunctions.ChangeName(selectedTrollTarget, name);
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("🔄 Reset Name", GUILayout.Height(25)))
+            {
+                TrollFunctions.ResetName(selectedTrollTarget);
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // ==========================================
+            // ===== РАЗДЕЛ 7: ИНВЕНТАРЬ =====
+            // ==========================================
+            // ==========================================
+            // ===== РАЗДЕЛ 8: КОМБО =====
+            // ==========================================
+            GUILayout.Label("=== Combos ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            GUI.color = new Color(1f, 0.3f, 0.3f);
+            if (GUILayout.Button("💥 CHAOS", GUILayout.Height(35)))
+            {
+                TrollFunctions.ChaosMode(selectedTrollTarget);
+            }
+            GUI.color = Color.white;
+
+            GUI.color = new Color(0.3f, 0.7f, 1f);
+            if (GUILayout.Button("🚀 SPACE", GUILayout.Height(35)))
+            {
+                TrollFunctions.SpaceMode(selectedTrollTarget);
+            }
+            GUI.color = Color.white;
+
+            GUI.color = new Color(1f, 0.8f, 0f);
+            if (GUILayout.Button("🦘 Super Jump", GUILayout.Height(35)))
+            {
+                TrollFunctions.SuperJump(selectedTrollTarget, 100f);
+            }
+            GUI.color = Color.white;
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // ==========================================
+            // ===== РАЗДЕЛ 9: ДЛЯ ВСЕХ =====
+            // ==========================================
+            GUILayout.Label("=== Apply to ALL ===", UITheme.Header);
+            GUILayout.BeginHorizontal();
+
+            GUI.color = new Color(0.3f, 0.8f, 1f);
+            if (GUILayout.Button("🚀 All Launch", GUILayout.Height(28)))
+            {
+                TrollFunctions.ForAllPlayers(p => TrollFunctions.LaunchPlayer(p, 500f));
+            }
+            GUI.color = Color.white;
+
+            GUI.color = new Color(1f, 0.3f, 0.3f);
+            if (GUILayout.Button("💀 All Kill", GUILayout.Height(28)))
+            {
+                TrollFunctions.ForAllPlayers(p => TrollFunctions.KillPlayer(p));
+            }
+            GUI.color = Color.white;
+
+            GUI.color = new Color(0.8f, 0.8f, 0f);
+            if (GUILayout.Button("🎲 All Random", GUILayout.Height(28)))
+            {
+                TrollFunctions.ForAllPlayers(p => TrollFunctions.TeleportRandom(p));
+            }
+            GUI.color = Color.white;
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+
+            if (GUILayout.Button("🧊 All Freeze", GUILayout.Height(28)))
+            {
+                TrollFunctions.ForAllPlayers(p => TrollFunctions.FreezePlayer(p, true));
+            }
+
+            if (GUILayout.Button("🧊 All Unfreeze", GUILayout.Height(28)))
+            {
+                TrollFunctions.ForAllPlayers(p => TrollFunctions.FreezePlayer(p, false));
+            }
+
+            if (GUILayout.Button("💚 All Heal", GUILayout.Height(28)))
+            {
+                TrollFunctions.ForAllPlayers(p => TrollFunctions.HealPlayer(p, 100f));
+            }
+
+            GUILayout.EndHorizontal();
+
+            GUI.DragWindow();
+        }
+
+
+
+
+
+
+
         /// <summary>
         /// Синхронизировать настройки ESP с ESPRenderer
         /// </summary>
         private void SyncESPSettings()
         {
-            // Player settings
-            ESPRenderer.ShowPlayerBox = espPlayerBox;
-            ESPRenderer.ShowPlayerCornerBox = espPlayerCornerBox;
             ESPRenderer.ShowPlayerNames = espPlayerNames;
             ESPRenderer.ShowPlayerDistance = espPlayerDistance;
-            ESPRenderer.ShowPlayerTracers = espPlayerTracers;
-            ESPRenderer.ShowPlayerSkeleton = espPlayerSkeleton;
 
             // Monster settings
             ESPRenderer.ShowMonsterBox = espMonsterBox;
@@ -746,12 +1186,8 @@ namespace ContentWarning
         // ==========================================
         // ===== PLAYER ESP SETTINGS =====
         // ==========================================
-        public bool espPlayerBox = false;
-        public bool espPlayerCornerBox = false;
         public bool espPlayerNames = true;
         public bool espPlayerDistance = true;
-        public bool espPlayerTracers = false;
-        public bool espPlayerSkeleton = false;
 
         // ==========================================
         // ===== MONSTER ESP SETTINGS =====
@@ -801,27 +1237,11 @@ namespace ContentWarning
             GUILayout.Space(3);
 
             GUILayout.BeginHorizontal();
-            bool newPlayerBox = UITheme.DrawToggleButton("Box", espPlayerBox, 25f);
-            if (newPlayerBox != espPlayerBox) { espPlayerBox = newPlayerBox; SyncESPSettings(); }
-
-            bool newPlayerCorner = UITheme.DrawToggleButton("Corner", espPlayerCornerBox, 25f);
-            if (newPlayerCorner != espPlayerCornerBox) { espPlayerCornerBox = newPlayerCorner; SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
             bool newPlayerNames = UITheme.DrawToggleButton("Names", espPlayerNames, 25f);
             if (newPlayerNames != espPlayerNames) { espPlayerNames = newPlayerNames; SyncESPSettings(); }
 
             bool newPlayerDistance = UITheme.DrawToggleButton("Distance", espPlayerDistance, 25f);
             if (newPlayerDistance != espPlayerDistance) { espPlayerDistance = newPlayerDistance; SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            bool newPlayerTracers = UITheme.DrawToggleButton("Tracers", espPlayerTracers, 25f);
-            if (newPlayerTracers != espPlayerTracers) { espPlayerTracers = newPlayerTracers; SyncESPSettings(); }
-
-            bool newPlayerSkeleton = UITheme.DrawToggleButton("Skeleton", espPlayerSkeleton, 25f);
-            if (newPlayerSkeleton != espPlayerSkeleton) { espPlayerSkeleton = newPlayerSkeleton; SyncESPSettings(); }
             GUILayout.EndHorizontal();
 
             GUILayout.Space(10);
@@ -903,13 +1323,9 @@ namespace ContentWarning
                 espMonsters = true;
                 espItems = true;
 
-                // Player settings
-                espPlayerBox = true;
-                espPlayerCornerBox = false;
                 espPlayerNames = true;
                 espPlayerDistance = true;
-                espPlayerTracers = false;
-                espPlayerSkeleton = false;
+
 
                 // Monster settings
                 espMonsterBox = true;
@@ -927,12 +1343,8 @@ namespace ContentWarning
                 espMonsters = false;
                 espItems = false;
 
-                espPlayerBox = false;
-                espPlayerCornerBox = false;
                 espPlayerNames = false;
                 espPlayerDistance = false;
-                espPlayerTracers = false;
-                espPlayerSkeleton = false;
 
                 espMonsterBox = false;
                 espMonsterCornerBox = false;
@@ -949,12 +1361,8 @@ namespace ContentWarning
                 espMonsters = false;
                 espItems = true;
 
-                espPlayerBox = false;
-                espPlayerCornerBox = false;
                 espPlayerNames = false;
                 espPlayerDistance = false;
-                espPlayerTracers = false;
-                espPlayerSkeleton = false;
 
                 espMonsterBox = false;
                 espMonsterCornerBox = false;
@@ -1514,72 +1922,172 @@ namespace ContentWarning
             {
                 logger.LogInfo("▶️ Попытка принудительного старта игры...");
 
-                // === СПОСОБ 1: Через SurfaceNetworkHandler (НАЙДЕНО В DNSPY) ===
                 SurfaceNetworkHandler handler = SurfaceNetworkHandler.Instance;
-                if (handler != null)
+
+                if (handler == null)
                 {
-                    // Прямой вызов RequestStartGame
-                    handler.RequestStartGame();
-                    logger.LogInfo("✅ Игра запущена через SurfaceNetworkHandler.RequestStartGame");
+                    logger.LogError("❌ SurfaceNetworkHandler не найден");
                     return;
                 }
 
-                // === СПОСОБ 2: Через RPC напрямую (если хост) ===
-                if (PhotonNetwork.IsMasterClient)
-                {
-                    PhotonView view = FindObjectOfType<PhotonView>();
-                    if (view != null)
-                    {
-                        // Ищем метод RPCM_StartGame
-                        MethodInfo startMethod = typeof(SurfaceNetworkHandler).GetMethod("RPCM_StartGame",
-                            BindingFlags.NonPublic | BindingFlags.Instance);
-
-                        if (startMethod != null)
-                        {
-                            startMethod.Invoke(handler, null);
-                            logger.LogInfo("✅ Игра запущена через RPCM_StartGame (MasterClient)");
-                            return;
-                        }
-                    }
-                }
-
-                // === СПОСОБ 3: Через OpenDoor (если игра уже запущена) ===
                 if (SurfaceNetworkHandler.HasStarted)
                 {
-                    // Открываем дверь если игра уже запущена
-                    StartGameDoorInteractable door = FindObjectOfType<StartGameDoorInteractable>();
-                    if (door != null)
-                    {
-                        door.gameObject.SetActive(false);
-                        logger.LogInfo("✅ Дверь открыта (игра уже запущена)");
-                        return;
-                    }
+                    logger.LogInfo("ℹ️ Игра уже запущена");
+                    return;
                 }
 
-                // === СПОСОБ 4: Принудительно установить флаг Started ===
-                FieldInfo startedField = typeof(SurfaceNetworkHandler).GetField("m_Started",
-                    BindingFlags.NonPublic | BindingFlags.Static);
-
-                if (startedField != null)
+                // Пробуем запустить через RequestStartGame
+                try
                 {
-                    startedField.SetValue(null, true);
-                    logger.LogInfo("✅ m_Started установлен в true");
+                    handler.RequestStartGame();
+                    logger.LogInfo("✅ Игра запущена через RequestStartGame");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning($"⚠️ RequestStartGame не сработал: {ex.Message}");
+                }
 
-                    // Пытаемся открыть дверь
+                // Если не сработало - принудительный старт
+                try
+                {
+                    FieldInfo startedField = typeof(SurfaceNetworkHandler).GetField("m_Started",
+                        BindingFlags.NonPublic | BindingFlags.Static);
+
+                    if (startedField != null)
+                    {
+                        startedField.SetValue(null, true);
+                        logger.LogInfo("✅ m_Started установлен в true");
+                    }
+
+                    // Открываем дверь
                     StartGameDoorInteractable door = FindObjectOfType<StartGameDoorInteractable>();
                     if (door != null)
                     {
                         door.gameObject.SetActive(false);
                         logger.LogInfo("✅ Дверь открыта");
-                        return;
                     }
-                }
+                    else
+                    {
+                        GameObject doorObj = GameObject.Find("StartDoor");
+                        if (doorObj != null) doorObj.SetActive(false);
+                    }
 
-                logger.LogWarning("⚠️ Не удалось запустить игру стандартными способами");
+                    if (PhotonNetwork.IsMasterClient)
+                    {
+                        PhotonView view = handler.GetComponent<PhotonView>();
+                        if (view != null)
+                        {
+                            view.RPC("RPCA_OpenDoor", RpcTarget.All);
+                            logger.LogInfo("✅ RPC на открытие двери отправлен");
+                        }
+                    }
+
+                    logger.LogInfo("✅ Игра принудительно запущена");
+                }
+                catch (Exception ex2)
+                {
+                    logger.LogError($"❌ Ошибка принудительного старта: {ex2.Message}");
+                }
             }
             catch (Exception ex)
             {
                 logger.LogError($"❌ Ошибка старта игры: {ex.Message}");
+                logger.LogError(ex.StackTrace);
+            }
+        }
+
+
+        private void StopGame()
+        {
+            try
+            {
+                logger.LogInfo("⏹️ Попытка принудительной остановки игры...");
+
+                SurfaceNetworkHandler handler = SurfaceNetworkHandler.Instance;
+
+                // Сбрасываем флаг m_Started
+                FieldInfo startedField = typeof(SurfaceNetworkHandler).GetField("m_Started",
+                    BindingFlags.NonPublic | BindingFlags.Static);
+
+                if (startedField != null)
+                {
+                    startedField.SetValue(null, false);
+                    logger.LogInfo("✅ m_Started установлен в false");
+                }
+
+                // Закрываем дверь (пробуем разными способами)
+                bool doorClosed = false;
+
+                StartGameDoorInteractable door = FindObjectOfType<StartGameDoorInteractable>();
+                if (door != null)
+                {
+                    door.gameObject.SetActive(true);
+                    doorClosed = true;
+                    logger.LogInfo("✅ Дверь закрыта (через компонент)");
+                }
+                else
+                {
+                    GameObject doorObj = GameObject.Find("StartDoor");
+                    if (doorObj == null) doorObj = GameObject.Find("Door");
+                    if (doorObj != null)
+                    {
+                        doorObj.SetActive(true);
+                        doorClosed = true;
+                        logger.LogInfo("✅ Дверь закрыта (по имени)");
+                    }
+                }
+
+                if (!doorClosed)
+                {
+                    // Ищем все объекты с Door в имени
+                    GameObject[] allObjects = FindObjectsOfType<GameObject>();
+                    foreach (GameObject obj in allObjects)
+                    {
+                        if (obj.name.ToLower().Contains("door") && !obj.activeSelf)
+                        {
+                            obj.SetActive(true);
+                            doorClosed = true;
+                            logger.LogInfo($"✅ Дверь закрыта (найдена: {obj.name})");
+                            break;
+                        }
+                    }
+                }
+
+                if (!doorClosed)
+                {
+                    logger.LogWarning("⚠️ Дверь не найдена");
+                }
+
+                // Сбрасываем игроков на спавн
+                try
+                {
+                    global::Player[] players = FindObjectsOfType<global::Player>();
+                    Transform spawnPoint = GameObject.Find("SpawnPoint")?.transform;
+
+                    if (spawnPoint != null)
+                    {
+                        foreach (global::Player player in players)
+                        {
+                            if (player != null)
+                            {
+                                player.transform.position = spawnPoint.position;
+                                player.transform.rotation = spawnPoint.rotation;
+                            }
+                        }
+                        logger.LogInfo($"✅ {players.Length} игроков возвращены на спавн");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning($"⚠️ Не удалось сбросить игроков: {ex.Message}");
+                }
+
+                logger.LogInfo("✅ Игра остановлена");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка остановки игры: {ex.Message}");
                 logger.LogError(ex.StackTrace);
             }
         }
@@ -4675,9 +5183,10 @@ namespace ContentWarning
             bool isGameStarted = SurfaceNetworkHandler.HasStarted;
             if (isGameStarted)
             {
-                GUI.enabled = false;
-                GUILayout.Button("Game Started", GUILayout.Height(28));
-                GUI.enabled = true;
+                if (GUILayout.Button("Stop Game", GUILayout.Height(28)))
+                {
+                    StopGame();
+                }
             }
             else
             {
@@ -5105,44 +5614,282 @@ namespace ContentWarning
         {
             try
             {
-                // Проверяем, есть ли мы в комнате
                 if (!PhotonNetwork.InRoom)
                 {
                     MainController.logger.LogError("Вы не в комнате!");
                     return;
                 }
 
-                // Проверяем, не являемся ли уже мастером
                 if (PhotonNetwork.IsMasterClient)
                 {
                     MainController.logger.LogInfo("Вы уже хост!");
                     return;
                 }
 
-                // Проверяем, есть ли другой мастер
-                bool masterExists = false;
-                foreach (var player in PhotonNetwork.CurrentRoom.Players.Values)
+                MainController.logger.LogInfo("Пытаемся стать хостом...");
+
+                // ========================================
+                // СПОСОБ 1: Стандартный SetMasterClient
+                // ========================================
+                try
                 {
-                    if (player.IsMasterClient)
+                    MainController.logger.LogInfo("[1] Пробуем PhotonNetwork.SetMasterClient...");
+                    PhotonNetwork.SetMasterClient(PhotonNetwork.LocalPlayer);
+                    System.Threading.Thread.Sleep(300);
+
+                    if (PhotonNetwork.IsMasterClient)
                     {
-                        masterExists = true;
-                        break;
+                        MainController.logger.LogInfo("Стали хостом через SetMasterClient!");
+                        return;
                     }
                 }
-
-                if (!masterExists)
+                catch (Exception ex)
                 {
-                    MainController.logger.LogError("Не найден текущий мастер!");
-                    return;
+                    MainController.logger.LogWarning($"Способ 1 не сработал: {ex.Message}");
                 }
 
-                // Забираем хост через Photon
-                PhotonNetwork.SetMasterClient(PhotonNetwork.LocalPlayer);
-                MainController.logger.LogInfo("Вы стали хостом лобби!");
+                // ========================================
+                // СПОСОБ 2: Room.SetMasterClient через рефлексию
+                // ========================================
+                try
+                {
+                    MainController.logger.LogInfo("[2] Пробуем Room.SetMasterClient через рефлексию...");
+                    var room = PhotonNetwork.CurrentRoom;
+                    if (room != null)
+                    {
+                        var method = room.GetType().GetMethod("SetMasterClient",
+                            BindingFlags.Public | BindingFlags.Instance);
+
+                        if (method != null)
+                        {
+                            method.Invoke(room, new object[] { PhotonNetwork.LocalPlayer });
+                            System.Threading.Thread.Sleep(300);
+
+                            if (PhotonNetwork.IsMasterClient)
+                            {
+                                MainController.logger.LogInfo("Стали хостом через Room.SetMasterClient!");
+                                return;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MainController.logger.LogWarning($"Способ 2 не сработал: {ex.Message}");
+                }
+
+                // ========================================
+                // СПОСОБ 3: Прямая отправка свойства 248
+                // ========================================
+                try
+                {
+                    MainController.logger.LogInfo("[3] Пробуем OpSetPropertiesOfRoom со свойством 248...");
+                    var room = PhotonNetwork.CurrentRoom;
+                    if (room != null)
+                    {
+                        var clientField = room.GetType().GetField("LoadBalancingClient",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                        if (clientField != null)
+                        {
+                            var client = clientField.GetValue(room);
+                            if (client != null)
+                            {
+                                var gameProperties = new ExitGames.Client.Photon.Hashtable();
+                                gameProperties[248] = PhotonNetwork.LocalPlayer.ActorNumber;
+
+                                var expectedProperties = new ExitGames.Client.Photon.Hashtable();
+                                expectedProperties[248] = room.MasterClientId;
+
+                                var method = client.GetType().GetMethod("OpSetPropertiesOfRoom",
+                                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                                    null, new Type[] { typeof(ExitGames.Client.Photon.Hashtable),
+                                              typeof(ExitGames.Client.Photon.Hashtable),
+                                              typeof(WebFlags) }, null);
+
+                                if (method != null)
+                                {
+                                    method.Invoke(client, new object[] { gameProperties, expectedProperties, null });
+                                    System.Threading.Thread.Sleep(300);
+
+                                    if (PhotonNetwork.IsMasterClient)
+                                    {
+                                        MainController.logger.LogInfo("Стали хостом через OpSetPropertiesOfRoom!");
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MainController.logger.LogWarning($"Способ 3 не сработал: {ex.Message}");
+                }
+
+                // ========================================
+                // СПОСОБ 4: Принудительная смена через masterClientId
+                // ========================================
+                try
+                {
+                    MainController.logger.LogInfo("[4] Пробуем принудительную смену masterClientId...");
+                    var room = PhotonNetwork.CurrentRoom;
+                    if (room != null)
+                    {
+                        var field = room.GetType().GetField("masterClientId",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                        if (field != null)
+                        {
+                            int oldMasterId = (int)field.GetValue(room);
+                            int newMasterId = PhotonNetwork.LocalPlayer.ActorNumber;
+
+                            field.SetValue(room, newMasterId);
+                            MainController.logger.LogInfo($"   masterClientId изменён с {oldMasterId} на {newMasterId}");
+
+                            // Обновляем локальный кэш PhotonNetwork
+                            var isMasterField = typeof(PhotonNetwork).GetField("m_IsMasterClient",
+                                BindingFlags.NonPublic | BindingFlags.Static);
+
+                            if (isMasterField != null)
+                            {
+                                isMasterField.SetValue(null, true);
+                            }
+
+                            // Обновляем IsMasterClient у игрока
+                            var playersField = room.GetType().GetField("players",
+                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                            if (playersField != null)
+                            {
+                                var players = playersField.GetValue(room) as Dictionary<int, Player>;
+                                if (players != null)
+                                {
+                                    // Снимаем флаг у старого мастера
+                                    if (players.ContainsKey(oldMasterId))
+                                    {
+                                        var oldMaster = players[oldMasterId];
+                                        var isMasterClientField = typeof(Player).GetField("IsMasterClient",
+                                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                                        if (isMasterClientField != null)
+                                        {
+                                            isMasterClientField.SetValue(oldMaster, false);
+                                        }
+                                    }
+
+                                    // Ставим флаг новому мастеру
+                                    if (players.ContainsKey(newMasterId))
+                                    {
+                                        var newMaster = players[newMasterId];
+                                        var isMasterClientField = typeof(Player).GetField("IsMasterClient",
+                                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                                        if (isMasterClientField != null)
+                                        {
+                                            isMasterClientField.SetValue(newMaster, true);
+                                        }
+                                    }
+                                }
+                            }
+
+                            MainController.logger.LogInfo("Стали хостом принудительно через рефлексию!");
+                            return;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MainController.logger.LogWarning($"Способ 4 не сработал: {ex.Message}");
+                }
+
+                // ========================================
+                // СПОСОБ 5: Через RPC (если есть)
+                // ========================================
+                try
+                {
+                    MainController.logger.LogInfo("[5] Пробуем найти RPC для смены хоста...");
+                    PhotonView view = UnityEngine.Object.FindObjectOfType<PhotonView>();
+                    if (view != null)
+                    {
+                        var methods = view.GetType().GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        foreach (var method in methods)
+                        {
+                            var rpcAttr = method.GetCustomAttribute<Photon.Pun.PunRPC>();
+                            if (rpcAttr != null)
+                            {
+                                string name = method.Name;
+                                if (name.Contains("Master") || name.Contains("Host") ||
+                                    name.Contains("Transfer") || name.Contains("SetMaster"))
+                                {
+                                    MainController.logger.LogInfo($"   Найден RPC: {name}, пробуем вызвать...");
+                                    try
+                                    {
+                                        method.Invoke(view, new object[] { PhotonNetwork.LocalPlayer.ActorNumber });
+                                        System.Threading.Thread.Sleep(300);
+
+                                        if (PhotonNetwork.IsMasterClient)
+                                        {
+                                            MainController.logger.LogInfo($"Стали хостом через RPC: {name}!");
+                                            return;
+                                        }
+                                    }
+                                    catch { }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MainController.logger.LogWarning($"Способ 5 не сработал: {ex.Message}");
+                }
+
+                // ========================================
+                // СПОСОБ 6: Форсированный захват через LoadBalancingClient
+                // ========================================
+                try
+                {
+                    MainController.logger.LogInfo("Пробуем OpSetMasterClient через LoadBalancingClient...");
+
+                    var clientField = typeof(PhotonNetwork).GetField("client",
+                        BindingFlags.NonPublic | BindingFlags.Static);
+
+                    if (clientField != null)
+                    {
+                        var client = clientField.GetValue(null);
+                        if (client != null)
+                        {
+                            var method = client.GetType().GetMethod("OpSetMasterClient",
+                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                                null, new Type[] { typeof(int) }, null);
+
+                            if (method != null)
+                            {
+                                method.Invoke(client, new object[] { PhotonNetwork.LocalPlayer.ActorNumber });
+                                System.Threading.Thread.Sleep(300);
+
+                                if (PhotonNetwork.IsMasterClient)
+                                {
+                                    MainController.logger.LogInfo("Стали хостом через OpSetMasterClient!");
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MainController.logger.LogWarning($"Способ 6 не сработал: {ex.Message}");
+                }
+
+                // ========================================
+                // ВСЁ ПРОВАЛИЛОСЬ
+                // ========================================
+                MainController.logger.LogError("НЕ УДАЛОСЬ СТАТЬ ХОСТОМ НИ ОДНИМ СПОСОБОМ!");
             }
             catch (Exception ex)
             {
-                MainController.logger.LogError($"Ошибка при смене хоста: {ex.Message}");
+                MainController.logger.LogError($"КРИТИЧЕСКАЯ ОШИБКА: {ex.Message}");
+                MainController.logger.LogError(ex.StackTrace);
             }
         }
 
@@ -5177,6 +5924,7 @@ namespace ContentWarning
             ShowRoomMenu = false;
             ShowGameMenu = false;
             ShowAggroMenu = false; // ← ДОБАВИТЬ
+            ShowTrollMenu = false;
 
             // Дополнительно - сбрасываем фокус с окон
             GUI.FocusControl(null);
@@ -5199,6 +5947,7 @@ namespace ContentWarning
                     savedSpawnState = ShowSpawnMenu;
                     savedRoomState = ShowRoomMenu;
                     savedGameState = ShowGameMenu;
+                    savedTrollState = ShowTrollMenu;
                     savedAggroState = ShowAggroMenu; // ← ДОБАВИТЬ
 
                     CloseAllMenusForce();
@@ -5212,6 +5961,7 @@ namespace ContentWarning
                     ShowVisorMenu = savedVisorState;
                     ShowSpawnMenu = savedSpawnState;
                     ShowRoomMenu = savedRoomState;
+                    ShowTrollMenu = savedTrollState; 
                     ShowGameMenu = savedGameState;
                     ShowAggroMenu = savedAggroState; // ← ДОБАВИТЬ
 
