@@ -297,18 +297,7 @@ namespace ContentWarning
         }
 
         /// <summary>
-        /// Отключить гравитацию
-        /// </summary>
-        public static void DisableGravity(Player player, bool disable)
-        {
-            if (player == null) return;
-            Rigidbody[] rigidbodies = player.GetComponentsInChildren<Rigidbody>();
-            foreach (Rigidbody rb in rigidbodies)
-            {
-                if (rb != null) rb.useGravity = !disable;
-            }
-            logger.LogInfo($"🌌 Гравитация для {GetPlayerName(player)} {(disable ? "отключена" : "включена")}");
-        }
+
 
         /// <summary>
         /// Увеличить гравитацию
@@ -935,7 +924,6 @@ namespace ContentWarning
         public static void SpaceMode(Player player)
         {
             if (player == null) return;
-            DisableGravity(player, true);
             LaunchUp(player, 50f);
             logger.LogInfo($"🚀 {GetPlayerName(player)} отправлен в космос!");
         }
