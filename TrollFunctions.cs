@@ -323,20 +323,37 @@ namespace ContentWarning
         public static void DamagePlayer(Player player, float damage)
         {
             if (player == null || player.data == null) return;
+
             player.data.health -= damage;
+
             if (player.data.health <= 0)
             {
                 player.data.health = 0;
+
                 if (!player.data.dead)
                 {
                     try
                     {
                         MethodInfo method = player.GetType().GetMethod("CallDie", BindingFlags.Instance | BindingFlags.NonPublic);
-                        if (method != null) method.Invoke(player, null);
+                        if (method != null)
+                        {
+                            method.Invoke(player, null);
+                        }
+                        else
+                        {
+                            logger.LogWarning("Метод CallDie не найден через рефлексию!");
+                        }
                     }
-                    catch { }
+                    catch (Exception e)
+                    {
+                        logger.LogError($"Ошибка при вызове CallDie: {e}");
+                    }
+
+                    // подстраховка, если CallDie сам не выставляет флаг
+                    player.data.dead = true;
                 }
             }
+
             logger.LogInfo($"💉 {GetPlayerName(player)} получил {damage} урона (HP: {player.data.health:F0})");
         }
 
@@ -377,8 +394,32 @@ namespace ContentWarning
         public static void HealPlayer(Player player, float amount = 100f)
         {
             if (player == null || player.data == null) return;
+
+            bool wasDead = player.data.dead;
+
             player.data.health = Mathf.Min(player.data.health + amount, 100f);
-            if (player.data.dead) player.CallRevive();
+
+            if (wasDead)
+            {
+                try
+                {
+                    MethodInfo method = player.GetType().GetMethod("CallRevive", BindingFlags.Instance | BindingFlags.NonPublic);
+                    if (method != null)
+                    {
+                        method.Invoke(player, null);
+                    }
+                    else
+                    {
+                        // на всякий случай — публичный вариант, если он есть
+                        player.GetType().GetMethod("CallRevive", BindingFlags.Instance | BindingFlags.Public)?.Invoke(player, null);
+                    }
+                }
+                catch (Exception e)
+                {
+                    logger.LogError($"Ошибка при вызове CallRevive: {e}");
+                }
+            }
+
             logger.LogInfo($"💚 {GetPlayerName(player)} вылечен на {amount} (HP: {player.data.health:F0})");
         }
 

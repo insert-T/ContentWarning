@@ -2411,7 +2411,7 @@ namespace ContentWarning
 
             // --- Task Views ---
             GUILayout.BeginVertical("box");
-            UITheme.SectionLabel("TASKS");
+            UITheme.SectionLabel("Task Views");
             GUILayout.Space(2);
 
             if (UITheme.DrawButton("✅ Complete Quest", 28f))
@@ -2573,94 +2573,84 @@ namespace ContentWarning
             }
         }
 
+        private bool noAggroEnabled = false;
+        private Coroutine noAggroCoroutine;
+
         private void SetNoAggroSelf(bool enabled)
         {
-            try
+            noAggroEnabled = enabled;
+
+            if (enabled)
             {
-                Player[] monsters = UnityEngine.Object.FindObjectsOfType<Player>()
-                    .Where(p => p != null && p.ai)
-                    .ToArray();
-
-                int count = 0;
-
-                foreach (Player monster in monsters)
+                if (noAggroCoroutine == null)
+                    noAggroCoroutine = StartCoroutine(NoAggroLoop());
+                logger.LogInfo("🛡️ Агрессия на себя ОТКЛЮЧЕНА");
+            }
+            else
+            {
+                if (noAggroCoroutine != null)
                 {
-                    try
+                    StopCoroutine(noAggroCoroutine);
+                    noAggroCoroutine = null;
+                }
+                logger.LogInfo("🛡️ Агрессия на себя ВКЛЮЧЕНА");
+            }
+        }
+
+        private IEnumerator NoAggroLoop()
+        {
+            var wait = new WaitForSeconds(0.1f); // достаточно часто, чтобы бот не успевал "прицепиться"
+
+            while (noAggroEnabled)
+            {
+                try
+                {
+                    int localPlayerId = Player.localPlayer?.refs?.view?.ViewID ?? -1;
+
+                    Player[] monsters = UnityEngine.Object.FindObjectsOfType<Player>()
+                        .Where(p => p != null && p.ai)
+                        .ToArray();
+
+                    foreach (Player monster in monsters)
                     {
                         MonsterSyncer syncer = monster.GetComponent<MonsterSyncer>();
-                        if (syncer != null)
+                        if (syncer == null) continue;
+
+                        FieldInfo botField = typeof(MonsterSyncer).GetField("bot",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        Bot bot = botField?.GetValue(syncer) as Bot;
+                        if (bot == null) continue;
+
+                        FieldInfo aggroField = typeof(Bot).GetField("aggro",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        aggroField?.SetValue(bot, false);
+
+                        FieldInfo syncDataField = typeof(Bot).GetField("syncData",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        object syncData = syncDataField?.GetValue(bot);
+                        if (syncData != null)
                         {
-                            FieldInfo botField = typeof(MonsterSyncer).GetField("bot",
+                            FieldInfo targetPlayerIdField = syncData.GetType().GetField("targetPlayerId",
                                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                            if (botField != null)
+                            if (targetPlayerIdField != null)
                             {
-                                Bot bot = botField.GetValue(syncer) as Bot;
-                                if (bot != null)
-                                {
-                                    FieldInfo aggroField = typeof(Bot).GetField("aggro",
-                                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                                    if (aggroField != null)
-                                    {
-                                        aggroField.SetValue(bot, !enabled);
-                                    }
-
-                                    if (enabled)
-                                    {
-                                        FieldInfo syncDataField = typeof(Bot).GetField("syncData",
-                                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                                        if (syncDataField != null)
-                                        {
-                                            object syncData = syncDataField.GetValue(bot);
-                                            if (syncData != null)
-                                            {
-                                                FieldInfo targetPlayerIdField = syncData.GetType().GetField("targetPlayerId",
-                                                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                                                if (targetPlayerIdField != null)
-                                                {
-                                                    int currentTargetId = (int)targetPlayerIdField.GetValue(syncData);
-                                                    int localPlayerId = Player.localPlayer?.refs?.view?.ViewID ?? -1;
-
-                                                    if (currentTargetId == localPlayerId)
-                                                    {
-                                                        targetPlayerIdField.SetValue(syncData, -1);
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        FieldInfo targetPosField = typeof(MonsterSyncer).GetField("targetPos",
-                                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                                        if (targetPosField != null)
-                                        {
-                                            targetPosField.SetValue(syncer, Vector3.zero);
-                                        }
-                                    }
-
-                                    count++;
-                                }
+                                int currentTargetId = (int)targetPlayerIdField.GetValue(syncData);
+                                if (currentTargetId == localPlayerId)
+                                    targetPlayerIdField.SetValue(syncData, -1);
                             }
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        if (!ex.Message.Contains("null"))
-                            logger.LogWarning($"Ошибка для {monster.name}: {ex.Message}");
+
+                        FieldInfo targetPosField = typeof(MonsterSyncer).GetField("targetPos",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        targetPosField?.SetValue(syncer, Vector3.zero);
                     }
                 }
+                catch (Exception ex)
+                {
+                    logger.LogWarning($"NoAggroLoop error: {ex.Message}");
+                }
 
-                if (enabled)
-                    logger.LogInfo($"🛡️ Агрессия на себя ОТКЛЮЧЕНА для {count} монстров");
-                else
-                    logger.LogInfo($"🛡️ Агрессия на себя ВКЛЮЧЕНА для {count} монстров");
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"❌ Ошибка NoAggroSelf: {ex.Message}");
+                yield return wait;
             }
         }
 
