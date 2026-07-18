@@ -1064,21 +1064,25 @@ namespace ContentWarning
             if (UITheme.DrawButton("💥 Launch", 28f))
             {
                 TrollFunctions.LaunchPlayer(selectedTrollTarget, 1250f);
+                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
             }
 
             if (UITheme.DrawButton("🚀 Launch Up", 28f))
             {
                 TrollFunctions.LaunchUp(selectedTrollTarget, 1250f);
+                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
             }
 
             if (UITheme.DrawButton("🧊 Freeze", 28f))
             {
                 TrollFunctions.FreezePlayer(selectedTrollTarget, true);
+                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
             }
 
             if (UITheme.DrawButton("🧊 Unfreeze", 28f))
             {
                 TrollFunctions.FreezePlayer(selectedTrollTarget, false);
+                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
             }
 
             GUILayout.EndHorizontal();
@@ -1174,20 +1178,24 @@ namespace ContentWarning
             if (UITheme.DrawButton("👻 Invisible", 28f))
             {
                 TrollFunctions.SetInvisible(selectedTrollTarget, true);
+                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
             }
 
             if (UITheme.DrawButton("👻 Visible", 28f))
             {
                 TrollFunctions.SetInvisible(selectedTrollTarget, false);
+                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
             }
 
             if (UITheme.DrawButton("📏 Scale 2x", 28f))
             {
                 TrollFunctions.SetScale(selectedTrollTarget, 2f);
+                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
             }
 
             if (UITheme.DrawButton("📏 Scale 0.5x", 28f))
             {
+                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
                 TrollFunctions.SetScale(selectedTrollTarget, 0.5f);
             }
 
@@ -2219,7 +2227,7 @@ namespace ContentWarning
             if (isMaster)
             {
                 GUI.enabled = false;
-                GUILayout.Button("You are Host", GUILayout.Height(28));
+                UITheme.DrawButton("You are Host", 28f);
                 GUI.enabled = true;
             }
             else
@@ -2245,6 +2253,7 @@ namespace ContentWarning
                 if (UITheme.DrawButton("⏹ Stop Game", 28f))
                 {
                     StopGame();
+                    Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
                 }
             }
             else
@@ -2252,6 +2261,7 @@ namespace ContentWarning
                 if (UITheme.DrawButton("▶ Start Game", 28f))
                 {
                     StartGame();
+                    Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
                 }
             }
             GUILayout.EndVertical();
@@ -2311,7 +2321,6 @@ namespace ContentWarning
             if (newFreeShop != freeShopItems) freeShopItems = newFreeShop;
 
             GUILayout.EndVertical();
-
             GUILayout.EndVertical();
 
             // =============================================
@@ -2419,6 +2428,15 @@ namespace ContentWarning
                 ViewsController.CompleteQuest();
             }
 
+            GUILayout.BeginVertical("box");
+            UITheme.Divider(5f);
+            UITheme.SectionLabel("Achievements");
+            if (UITheme.DrawButton("Unlock all", 25f))
+            {
+                Notification.Error("Achievements", "Not supported", NotificationDuration.sh);
+            }
+            GUILayout.EndVertical();
+
             GUILayout.EndVertical();
 
             GUILayout.EndVertical();
@@ -2446,11 +2464,13 @@ namespace ContentWarning
             if (UITheme.DrawButton("🔘 Press Button", 28f))
             {
                 DivingBellController.PressButton();
+                Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
             }
 
             if (UITheme.DrawButton("📍 Teleport", 28f))
             {
                 TeleportSelfToDome();
+                Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
             }
 
             if (DivingBellController.IsDoorOpen())
@@ -2475,7 +2495,6 @@ namespace ContentWarning
 
             GUI.DragWindow();
         }
-
         private void CloseAllMenusForce()
         {
             MenuOpen = false;
@@ -3256,6 +3275,9 @@ namespace ContentWarning
         private void AddMoneyToPlayer(int money)
         {
             SurfaceNetworkHandler.RoomStats.AddMoney(money);
+
+            string moneyText = money >= 0 ? $"+{money}$" : $"{money}$";
+            UserInterface.ShowMoneyNotification("Insightware", moneyText, MoneyCellUI.MoneyCellType.Revenue);
         }
 
         private void AddMetaCoins(int amount)
@@ -3280,7 +3302,8 @@ namespace ContentWarning
                         {
                             updateMethod.Invoke(metaHandler, null);
                         }
-
+                        string moneyText = newCoins >= 0 ? $"+{newCoins}$" : $"{newCoins}$";
+                        Notification.Info("MC", $"+{amount}  mc", NotificationDuration.sh);
                         logger.LogInfo($"🪙 Added {amount} Meta Coins (Total: {newCoins})");
                     }
                     else
