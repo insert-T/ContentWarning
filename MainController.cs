@@ -461,70 +461,70 @@ namespace ContentWarning
 
             // Метод 1: RPC Flood
             GUI.color = new Color(1f, 0.3f, 0.3f);
-            if (UITheme.DrawButton("💥 RPC Flood (Host)", 35f))
+            if (UITheme.DrawButton("RPC Flood (Host)", 35f))
             {
                 LobbyController.CrashLobbyRPCFlood();
             }
 
             // Метод 2: Instantiate Flood
             GUI.color = new Color(1f, 0.5f, 0f);
-            if (UITheme.DrawButton("💥 Instantiate Flood (Host)", 35f))
+            if (UITheme.DrawButton("Instantiate Flood (Host)", 35f))
             {
                 LobbyController.CrashLobbyInstantiateFlood();
             }
 
             // Метод 3: Memory Leak
             GUI.color = new Color(1f, 0f, 0.5f);
-            if (UITheme.DrawButton("💥 Memory Leak (Host)", 35f))
+            if (UITheme.DrawButton("Memory Leak (Host)", 35f))
             {
                 LobbyController.CrashLobbyMemoryLeak();
             }
 
             // Метод 4: Destroy Everything
             GUI.color = new Color(0.8f, 0.3f, 1f);
-            if (UITheme.DrawButton("💥 Destroy Everything (Host)", 35f))
+            if (UITheme.DrawButton("Destroy Everything (Host)", 35f))
             {
                 LobbyController.DestroyEverything();
             }
 
             // Метод 5: Kick All
             GUI.color = new Color(1f, 0.8f, 0f);
-            if (UITheme.DrawButton("👢 Kick All Players (Host)", 35f))
+            if (UITheme.DrawButton("Kick All Players (Host)", 35f))
             {
                 LobbyController.KickAllPlayers();
             }
 
             // Метод 6: Infinite Loop
             GUI.color = new Color(0.3f, 0.8f, 1f);
-            if (UITheme.DrawButton("💥 Infinite Loop (Host)", 35f))
+            if (UITheme.DrawButton("Infinite Loop (Host)", 35f))
             {
                 LobbyController.CrashLobbyInfiniteLoop();
             }
 
             // Метод 7: Network Spam
             GUI.color = new Color(0.3f, 1f, 0.3f);
-            if (UITheme.DrawButton("💥 Network Spam (Host)", 35f))
+            if (UITheme.DrawButton("Network Spam (Host)", 35f))
             {
                 LobbyController.CrashLobbyNetworkSpam();
             }
 
             // Метод 8: Overflow
             GUI.color = new Color(1f, 0.5f, 0.5f);
-            if (UITheme.DrawButton("💥 Lobby Overflow (Host)", 35f))
+            if (UITheme.DrawButton("Lobby Overflow (Host)", 35f))
             {
                 LobbyController.CrashLobbyOverflow();
             }
 
             // Метод 9: Exception
             GUI.color = new Color(1f, 0f, 1f);
-            if (UITheme.DrawButton("💥 Throw Exception (Host)", 35f))
+            if (UITheme.DrawButton("Throw Exception (Host)", 35f))
             {
                 LobbyController.CrashLobbyException();
             }
 
             // Метод 10: Destabilize
             GUI.color = new Color(0.5f, 0.5f, 1f);
-            if (UITheme.DrawButton("💥 Destabilize Room (Host)", 35f))
+            if (UITheme.DrawButton("Destabilize Room (Host)", 35f))
             {
                 LobbyController.DestabilizeRoom();
             }
@@ -542,13 +542,13 @@ namespace ContentWarning
                 {
                     PhotonNetwork.CurrentRoom.IsOpen = false;
                     PhotonNetwork.CurrentRoom.IsVisible = false;
-                    Notification.Info("Room", "Room locked!", NotificationDuration.med);
+                    Notification.Info("Room", "Room locked!", NotificationDuration.ssh);
                 }
                 if (UITheme.DrawButton("🔓 Unlock Room", 28f))
                 {
                     PhotonNetwork.CurrentRoom.IsOpen = true;
                     PhotonNetwork.CurrentRoom.IsVisible = true;
-                    Notification.Info("Room", "Room unlocked!", NotificationDuration.med);
+                    Notification.Info("Room", "Room unlocked!", NotificationDuration.ssh);
                 }
                 GUILayout.EndHorizontal();
 
@@ -556,12 +556,12 @@ namespace ContentWarning
                 if (UITheme.DrawButton("👥 Max Players 1", 28f))
                 {
                     PhotonNetwork.CurrentRoom.MaxPlayers = 1;
-                    Notification.Info("Room", "Max players set to 1!", NotificationDuration.med);
+                    Notification.Info("Room", "Max players set to 1!", NotificationDuration.ssh);
                 }
                 if (UITheme.DrawButton("👥 Max Players 20", 28f))
                 {
                     PhotonNetwork.CurrentRoom.MaxPlayers = 20;
-                    Notification.Info("Room", "Max players set to 20!", NotificationDuration.med);
+                    Notification.Info("Room", "Max players set to 20!", NotificationDuration.ssh);
                 }
                 GUILayout.EndHorizontal();
 
@@ -582,31 +582,6 @@ namespace ContentWarning
                 GUILayout.Label("⚠️ You must be the HOST for these actions!", UITheme.Label);
                 GUI.color = Color.white;
             }
-
-            UITheme.Divider(10f);
-
-            UITheme.SectionLabel("Recovery");
-
-            GUI.color = Color.yellow;
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("🔄 Reconnect", 30f))
-            {
-                PhotonNetwork.Reconnect();
-                Notification.Info("Crash", "Reconnecting...", NotificationDuration.med);
-            }
-
-            if (UITheme.DrawButton("🔄 Rejoin Room", 30f))
-            {
-                if (PhotonNetwork.CurrentRoom != null)
-                {
-                    string roomName = PhotonNetwork.CurrentRoom.Name;
-                    PhotonNetwork.LeaveRoom();
-                    PhotonNetwork.JoinRoom(roomName);
-                    Notification.Info("Crash", "Rejoining room...", NotificationDuration.med);
-                }
-            }
-            GUILayout.EndHorizontal();
-            GUI.color = Color.white;
 
             GUI.DragWindow();
         }
@@ -733,7 +708,7 @@ namespace ContentWarning
                     return;
                 }
 
-                logger.LogInfo("💥 Disconnecting all players...");
+                logger.LogInfo(" Disconnecting all players...");
                 Notification.Info("Crash", "Kicking all players...", NotificationDuration.med);
 
                 // Получаем всех игроков в комнате
@@ -776,7 +751,7 @@ namespace ContentWarning
                     }
                 }
 
-                logger.LogInfo("💥 All players disconnected!");
+                logger.LogInfo("All players disconnected!");
             }
             catch (Exception ex)
             {
@@ -1058,10 +1033,6 @@ namespace ContentWarning
             GUILayout.Space(8);
             GUILayout.Label("WASD — move, Space — up, Shift — down", UITheme.Label);
             GUILayout.Label("Bind: F2", UITheme.Label);
-
-            UITheme.Divider(10f);
-            GUILayout.Label("🎯 Raycast Tool (Duplicate/Delete/Kill/...)", UITheme.Label);
-            GUILayout.Label("перенесён в отдельное меню — кнопка на главном экране", UITheme.Label);
 
             GUI.DragWindow();
         }
@@ -2516,7 +2487,19 @@ namespace ContentWarning
 
         private void SpawnWindow(int windowID)
         {
-            spawnTab = GUILayout.Toolbar(spawnTab, spawnTabs, GUILayout.Height(30));
+            for (int i = 0; i < spawnTabs.Length; i++)
+            {
+                bool isSelected = (spawnTab == i);
+                GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
+
+                // Используем UITheme.DrawButton с кастомной высотой
+                if (UITheme.DrawButton(spawnTabs[i], 30f))
+                {
+                    spawnTab = i;
+                }
+
+                GUI.backgroundColor = Color.gray;
+            }
             GUILayout.Space(10);
 
             if (spawnTab == 0)
@@ -2527,6 +2510,7 @@ namespace ContentWarning
                 if (UITheme.DrawButton("🔄 Refresh Monster List", 25f))
                 {
                     RefreshMonsterList();
+                    Notification.Info("Monsters", "Monster list refreshed", NotificationDuration.sh);
                 }
                 GUI.color = Color.white;
                 GUILayout.Space(5);
@@ -2566,6 +2550,7 @@ namespace ContentWarning
                 if (UITheme.DrawButton("🔄 Refresh Item List", 25f))
                 {
                     RefreshItemList();
+                    Notification.Info("Items", "Item list refreshed", NotificationDuration.sh);
                 }
                 GUI.color = Color.white;
                 GUILayout.Space(5);
@@ -2655,15 +2640,21 @@ namespace ContentWarning
                 if (UITheme.DrawButton("Unlock ALL Hats", 35f))
                 {
                     UnlockAllHats();
+                    Notification.Info("Hat", "Unlock all hats", NotificationDuration.sh);
                 }
                 GUI.color = Color.white;
-
+                bool isMaster = PhotonNetwork.IsMasterClient;
                 if (PhotonNetwork.IsMasterClient)
                 {
                     GUI.color = new Color(0.3f, 0.8f, 1f);
                     if (UITheme.DrawButton("Restock Shop (Host)", 35f))
                     {
                         ForceRestockShopRPC();
+                        if (isMaster == false)
+                        {
+                            Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                        }
+
                     }
                     GUI.color = Color.white;
                 }
