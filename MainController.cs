@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
+using Insightware;
 
 namespace ContentWarning
 {
@@ -39,6 +40,9 @@ namespace ContentWarning
 
         private bool showSceneInfo = true;
         private Rect sceneInfoRect = new Rect(10, 10, 260, 200);
+
+        public bool ShowCrashMenu;
+        public Rect CrashMenuRect = new Rect(400, 200, 350, 420);
 
         private bool savedEspState;
         private bool savedSelfState;
@@ -144,6 +148,16 @@ namespace ContentWarning
         private Vector2 itemsScrollPos = Vector2.zero;
         private int selectedMonsterIndex = 0;
         private int selectedItemIndex = 0;
+
+        public bool rayDuplicateEnabled = false;
+        public bool ShowRaycastMenu;
+        public Rect RaycastMenuRect = new Rect(605, 460, 300, 500);
+        private bool savedRaycastState;
+        private int selectedRaySpawnItemIndex = 0;
+        private Vector2 raySpawnScrollPos = Vector2.zero;
+        private Vector2 rayInspectScrollPos = Vector2.zero;
+        private string[] rayModeNames = new string[] { "Duplicate", "Delete", "Teleport", "Kill", "Inspect", "Freeze", "Spawn", "Grab" };
+        private string[] rayModeIcons = new string[] { "📄", "🗑️", "🌀", "💀", "🔍", "🧊", "✨", "✋" };
 
         private string[] monsterList = new string[]
         {
@@ -346,11 +360,21 @@ namespace ContentWarning
                 AggroMenuRect = GUILayout.Window(9, AggroMenuRect, AggroWindow, "Aggression Target", UITheme.Window());
             }
 
+            if (ShowRaycastMenu)
+            {
+                RaycastMenuRect = GUILayout.Window(11, RaycastMenuRect, RaycastToolWindow, "🎯 Raycast Tool | Insightware", UITheme.Window());
+            }
+            if (ShowCrashMenu)
+            {
+                CrashMenuRect = GUILayout.Window(12, CrashMenuRect, CrashWindow, "💥 Crash Lobby | Insightware", UITheme.Window());
+            }
             if (espPlayers || espMonsters || espItems || espTriggers || espAggro)
             {
                 ESPRenderer.Render(espPlayers, espMonsters, espItems, espTriggers, espAggro);
             }
         }
+
+
 
         private string GetDifficultyName(int difficulty)
         {
@@ -414,8 +438,179 @@ namespace ContentWarning
             bool newGame = UITheme.DrawToggleButton("Game", ShowGameMenu, 30f);
             if (newGame != ShowGameMenu) ShowGameMenu = newGame;
 
+            bool newCrash = UITheme.DrawToggleButton("Crash", ShowCrashMenu, 30f);
+            if (newCrash != ShowCrashMenu) ShowCrashMenu = newCrash;
+
+            bool newRaycast = UITheme.DrawToggleButton("Raycast Tool", ShowRaycastMenu, 30f);
+            if (newRaycast != ShowRaycastMenu) ShowRaycastMenu = newRaycast;
+
             GUI.DragWindow();
         }
+
+        private void CrashWindow(int windowID)
+        {
+            UITheme.SectionLabel("⚠️ WARNING!");
+            GUI.color = Color.red;
+            GUILayout.Label("These actions will crash/destroy the lobby!", UITheme.Label);
+            GUILayout.Label("Use responsibly!", UITheme.Label);
+            GUI.color = Color.white;
+
+            UITheme.Divider(10f);
+
+            UITheme.SectionLabel("Crash Methods");
+
+            // Метод 1: RPC Flood
+            GUI.color = new Color(1f, 0.3f, 0.3f);
+            if (UITheme.DrawButton("💥 RPC Flood (Host)", 35f))
+            {
+                LobbyController.CrashLobbyRPCFlood();
+            }
+
+            // Метод 2: Instantiate Flood
+            GUI.color = new Color(1f, 0.5f, 0f);
+            if (UITheme.DrawButton("💥 Instantiate Flood (Host)", 35f))
+            {
+                LobbyController.CrashLobbyInstantiateFlood();
+            }
+
+            // Метод 3: Memory Leak
+            GUI.color = new Color(1f, 0f, 0.5f);
+            if (UITheme.DrawButton("💥 Memory Leak (Host)", 35f))
+            {
+                LobbyController.CrashLobbyMemoryLeak();
+            }
+
+            // Метод 4: Destroy Everything
+            GUI.color = new Color(0.8f, 0.3f, 1f);
+            if (UITheme.DrawButton("💥 Destroy Everything (Host)", 35f))
+            {
+                LobbyController.DestroyEverything();
+            }
+
+            // Метод 5: Kick All
+            GUI.color = new Color(1f, 0.8f, 0f);
+            if (UITheme.DrawButton("👢 Kick All Players (Host)", 35f))
+            {
+                LobbyController.KickAllPlayers();
+            }
+
+            // Метод 6: Infinite Loop
+            GUI.color = new Color(0.3f, 0.8f, 1f);
+            if (UITheme.DrawButton("💥 Infinite Loop (Host)", 35f))
+            {
+                LobbyController.CrashLobbyInfiniteLoop();
+            }
+
+            // Метод 7: Network Spam
+            GUI.color = new Color(0.3f, 1f, 0.3f);
+            if (UITheme.DrawButton("💥 Network Spam (Host)", 35f))
+            {
+                LobbyController.CrashLobbyNetworkSpam();
+            }
+
+            // Метод 8: Overflow
+            GUI.color = new Color(1f, 0.5f, 0.5f);
+            if (UITheme.DrawButton("💥 Lobby Overflow (Host)", 35f))
+            {
+                LobbyController.CrashLobbyOverflow();
+            }
+
+            // Метод 9: Exception
+            GUI.color = new Color(1f, 0f, 1f);
+            if (UITheme.DrawButton("💥 Throw Exception (Host)", 35f))
+            {
+                LobbyController.CrashLobbyException();
+            }
+
+            // Метод 10: Destabilize
+            GUI.color = new Color(0.5f, 0.5f, 1f);
+            if (UITheme.DrawButton("💥 Destabilize Room (Host)", 35f))
+            {
+                LobbyController.DestabilizeRoom();
+            }
+
+            GUI.color = Color.white;
+
+            UITheme.Divider(10f);
+
+            UITheme.SectionLabel("Room Settings");
+
+            if (PhotonNetwork.IsMasterClient)
+            {
+                GUILayout.BeginHorizontal();
+                if (UITheme.DrawButton("🔒 Lock Room", 28f))
+                {
+                    PhotonNetwork.CurrentRoom.IsOpen = false;
+                    PhotonNetwork.CurrentRoom.IsVisible = false;
+                    Notification.Info("Room", "Room locked!", NotificationDuration.med);
+                }
+                if (UITheme.DrawButton("🔓 Unlock Room", 28f))
+                {
+                    PhotonNetwork.CurrentRoom.IsOpen = true;
+                    PhotonNetwork.CurrentRoom.IsVisible = true;
+                    Notification.Info("Room", "Room unlocked!", NotificationDuration.med);
+                }
+                GUILayout.EndHorizontal();
+
+                GUILayout.BeginHorizontal();
+                if (UITheme.DrawButton("👥 Max Players 1", 28f))
+                {
+                    PhotonNetwork.CurrentRoom.MaxPlayers = 1;
+                    Notification.Info("Room", "Max players set to 1!", NotificationDuration.med);
+                }
+                if (UITheme.DrawButton("👥 Max Players 20", 28f))
+                {
+                    PhotonNetwork.CurrentRoom.MaxPlayers = 20;
+                    Notification.Info("Room", "Max players set to 20!", NotificationDuration.med);
+                }
+                GUILayout.EndHorizontal();
+
+                GUILayout.BeginHorizontal();
+                if (UITheme.DrawButton("📛 Change Room Name", 28f))
+                {
+                    if (PhotonNetwork.CurrentRoom != null)
+                    {
+                        string newName = "CRASHED_" + UnityEngine.Random.Range(0, 99999).ToString();
+                        LobbyController.ChangeRoomName(newName);
+                    }
+                }
+                GUILayout.EndHorizontal();
+            }
+            else
+            {
+                GUI.color = Color.gray;
+                GUILayout.Label("⚠️ You must be the HOST for these actions!", UITheme.Label);
+                GUI.color = Color.white;
+            }
+
+            UITheme.Divider(10f);
+
+            UITheme.SectionLabel("Recovery");
+
+            GUI.color = Color.yellow;
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("🔄 Reconnect", 30f))
+            {
+                PhotonNetwork.Reconnect();
+                Notification.Info("Crash", "Reconnecting...", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("🔄 Rejoin Room", 30f))
+            {
+                if (PhotonNetwork.CurrentRoom != null)
+                {
+                    string roomName = PhotonNetwork.CurrentRoom.Name;
+                    PhotonNetwork.LeaveRoom();
+                    PhotonNetwork.JoinRoom(roomName);
+                    Notification.Info("Crash", "Rejoining room...", NotificationDuration.med);
+                }
+            }
+            GUILayout.EndHorizontal();
+            GUI.color = Color.white;
+
+            GUI.DragWindow();
+        }
+
 
         private void AggroWindow(int windowID)
         {
@@ -526,6 +721,67 @@ namespace ContentWarning
             noClipSpeed = Mathf.Clamp(newSpeed, 1f, 50f);
             NoClipController.Speed = noClipSpeed;
             logger.LogInfo($"NoClip скорость: {noClipSpeed:F1}");
+        }
+
+        private void DisconnectAllPlayers()
+        {
+            try
+            {
+                if (!PhotonNetwork.IsMasterClient)
+                {
+                    Notification.Error("Crash", "You must be the host!", NotificationDuration.med);
+                    return;
+                }
+
+                logger.LogInfo("💥 Disconnecting all players...");
+                Notification.Info("Crash", "Kicking all players...", NotificationDuration.med);
+
+                // Получаем всех игроков в комнате
+                Photon.Realtime.Player[] players = PhotonNetwork.CurrentRoom.Players.Values.ToArray();
+
+                foreach (Photon.Realtime.Player player in players)
+                {
+                    if (player != null && !player.IsMasterClient)
+                    {
+                        try
+                        {
+                            // Кикаем игрока
+                            PhotonNetwork.CloseConnection(player);
+                            logger.LogInfo($"Kicked player: {player.NickName}");
+                        }
+                        catch { }
+                    }
+                }
+
+                // Если остались игроки, пробуем другие методы
+                if (PhotonNetwork.CurrentRoom.PlayerCount > 1)
+                {
+                    // Пытаемся изменить настройки комнаты для её разрушения
+                    PhotonNetwork.CurrentRoom.IsOpen = false;
+                    PhotonNetwork.CurrentRoom.IsVisible = false;
+                    PhotonNetwork.CurrentRoom.MaxPlayers = 0;
+
+                    // Отключаем всех через RPC
+                    PhotonView[] views = UnityEngine.Object.FindObjectsOfType<PhotonView>();
+                    foreach (PhotonView view in views)
+                    {
+                        if (view != null && view.IsMine)
+                        {
+                            try
+                            {
+                                view.RPC("RPCA_DisconnectPlayer", RpcTarget.All, new object[0]);
+                            }
+                            catch { }
+                        }
+                    }
+                }
+
+                logger.LogInfo("💥 All players disconnected!");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"Disconnect all error: {ex.Message}");
+            }
         }
 
         private void VisorWindow(int windowID)
@@ -803,8 +1059,162 @@ namespace ContentWarning
             GUILayout.Label("WASD — move, Space — up, Shift — down", UITheme.Label);
             GUILayout.Label("Bind: F2", UITheme.Label);
 
+            UITheme.Divider(10f);
+            GUILayout.Label("🎯 Raycast Tool (Duplicate/Delete/Kill/...)", UITheme.Label);
+            GUILayout.Label("перенесён в отдельное меню — кнопка на главном экране", UITheme.Label);
+
             GUI.DragWindow();
         }
+
+
+        private bool duplicateControllerInitialized = false;
+
+        public void ToggleRayDuplicate()
+        {
+            // DuplicateController.Initialize() нигде не вызывался — без этого
+            // "initialized" оставался false и весь Update() на самой первой
+            // строке сразу выходил (return), поэтому фича не работала вообще,
+            // при любом состоянии тумблера.
+            if (!duplicateControllerInitialized)
+            {
+                DuplicateController.Initialize(this);
+                DuplicateController.SpawnItemName = itemList[selectedRaySpawnItemIndex];
+                duplicateControllerInitialized = true;
+            }
+
+            rayDuplicateEnabled = !rayDuplicateEnabled;
+            DuplicateController.IsEnabled = rayDuplicateEnabled;
+
+            if (rayDuplicateEnabled)
+            {
+                Notification.Info("Duplicate", "ON - Click LMB on item", NotificationDuration.med);
+            }
+            else
+            {
+                Notification.Info("Duplicate", "OFF", NotificationDuration.sh);
+            }
+        }
+
+        private void RaycastToolWindow(int windowID)
+        {
+            UITheme.SectionLabel("Raycast Tool");
+
+            bool newEnabled = UITheme.DrawToggleButton(
+                rayDuplicateEnabled ? "🎯 ON — ЛКМ по цели" : "🎯 OFF",
+                rayDuplicateEnabled, 35f);
+            if (newEnabled != rayDuplicateEnabled)
+            {
+                ToggleRayDuplicate();
+            }
+
+            GUILayout.Label($"Дистанция: {DuplicateController.GetDistance():F0}m", UITheme.Label);
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("-1m", 25f))
+            {
+                DuplicateController.SetDistance(DuplicateController.GetDistance() - 1f);
+            }
+            if (UITheme.DrawButton("+1m", 25f))
+            {
+                DuplicateController.SetDistance(DuplicateController.GetDistance() + 1f);
+            }
+            GUILayout.EndHorizontal();
+
+            UITheme.Divider(8f);
+            UITheme.SectionLabel("Режим");
+
+            DuplicateController.RayToolMode currentMode = DuplicateController.Mode;
+
+            for (int row = 0; row < rayModeNames.Length; row += 2)
+            {
+                GUILayout.BeginHorizontal();
+
+                for (int col = 0; col < 2 && (row + col) < rayModeNames.Length; col++)
+                {
+                    int i = row + col;
+                    DuplicateController.RayToolMode thisMode = (DuplicateController.RayToolMode)i;
+                    bool isSelected = currentMode == thisMode;
+
+                    GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
+                    if (UITheme.DrawButton($"{rayModeIcons[i]} {rayModeNames[i]}", 30f))
+                    {
+                        DuplicateController.Mode = thisMode;
+                    }
+                }
+
+                GUILayout.EndHorizontal();
+            }
+            GUI.backgroundColor = Color.white;
+
+            UITheme.Divider(8f);
+
+            switch (currentMode)
+            {
+                case DuplicateController.RayToolMode.Duplicate:
+                    GUILayout.Label("ЛКМ по предмету — дублирует его", UITheme.Label);
+                    break;
+
+                case DuplicateController.RayToolMode.Delete:
+                    GUILayout.Label("ЛКМ по предмету — удаляет его", UITheme.Label);
+                    break;
+
+                case DuplicateController.RayToolMode.Teleport:
+                    GUILayout.Label("ЛКМ в любую точку — телепорт туда", UITheme.Label);
+                    break;
+
+                case DuplicateController.RayToolMode.Kill:
+                    GUILayout.Label("ЛКМ по игроку/монстру — убивает", UITheme.Label);
+                    break;
+
+                case DuplicateController.RayToolMode.Inspect:
+                    GUILayout.Label("ЛКМ по объекту — покажет инфо ниже", UITheme.Label);
+                    UITheme.Divider(5f);
+                    rayInspectScrollPos = GUILayout.BeginScrollView(rayInspectScrollPos, GUILayout.Height(150));
+                    if (DuplicateController.LastInspectLines.Count == 0)
+                    {
+                        GUILayout.Label("Пока ничего не инспектировано", UITheme.Label);
+                    }
+                    else
+                    {
+                        foreach (string line in DuplicateController.LastInspectLines)
+                        {
+                            GUILayout.Label(line, UITheme.Label);
+                        }
+                    }
+                    GUILayout.EndScrollView();
+                    break;
+
+                case DuplicateController.RayToolMode.Freeze:
+                    GUILayout.Label("ЛКМ по предмету/монстру — заморозить/разморозить", UITheme.Label);
+                    break;
+
+                case DuplicateController.RayToolMode.Spawn:
+                    GUILayout.Label("ЛКМ в точку — заспавнить выбранный предмет", UITheme.Label);
+                    UITheme.Divider(5f);
+                    GUILayout.Label($"Выбрано: {itemList[selectedRaySpawnItemIndex]}", UITheme.Header);
+                    raySpawnScrollPos = GUILayout.BeginScrollView(raySpawnScrollPos, GUILayout.Height(150));
+                    for (int i = 0; i < itemList.Length; i++)
+                    {
+                        bool isSelected = i == selectedRaySpawnItemIndex;
+                        GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
+                        if (UITheme.DrawButton(itemList[i], 24f))
+                        {
+                            selectedRaySpawnItemIndex = i;
+                            DuplicateController.SpawnItemName = itemList[i];
+                        }
+                    }
+                    GUI.backgroundColor = Color.white;
+                    GUILayout.EndScrollView();
+                    break;
+
+                case DuplicateController.RayToolMode.Grab:
+                    GUILayout.Label("Зажмите ЛКМ на предмете — понесёте перед собой", UITheme.Label);
+                    GUILayout.Label("Колесо мыши — дистанция удержания", UITheme.Label);
+                    break;
+            }
+
+            GUI.DragWindow();
+        }
+
 
         private void EspWindow(int windowID)
         {
@@ -1026,34 +1436,6 @@ namespace ContentWarning
             UITheme.Divider(5f);
 
             GUILayout.Label($"🎯 Target: {targetName}{(isLocalTarget ? " (YOU)" : "")}", UITheme.Header);
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Teleport");
-
-            GUILayout.BeginHorizontal();
-
-            if (UITheme.DrawButton("⬆️ Up 50m", 28f))
-            {
-                TrollFunctions.TeleportUp(selectedTrollTarget, 50f);
-            }
-
-            if (UITheme.DrawButton("⬇️ Under Map", 28f))
-            {
-                TrollFunctions.TeleportUnderMap(selectedTrollTarget);
-            }
-
-            if (UITheme.DrawButton("🎲 Random", 28f))
-            {
-                TrollFunctions.TeleportRandom(selectedTrollTarget);
-            }
-
-            if (UITheme.DrawButton("📍 To Me", 28f))
-            {
-                TrollFunctions.TeleportToMe(selectedTrollTarget);
-            }
-
-            GUILayout.EndHorizontal();
 
             UITheme.Divider(5f);
 
@@ -1679,9 +2061,97 @@ namespace ContentWarning
             GUI.color = Color.white;
             GUILayout.EndHorizontal();
 
+            UITheme.Divider(10f);
+
+            UITheme.SectionLabel("Items Control");
+
+            GUI.color = new Color(1f, 0.6f, 0f);
+            if (UITheme.DrawButton("🗑️ Destroy All Items", 35f))
+            {
+                DestroyAllItems();
+            }
+            GUI.color = Color.white;
+
             GUI.DragWindow();
         }
 
+
+        private void DestroyAllItems()
+        {
+            try
+            {
+                int destroyedCount = 0;
+
+                // Находим все объекты ItemInstance на сцене
+                ItemInstance[] allItems = UnityEngine.Object.FindObjectsOfType<ItemInstance>();
+
+                foreach (ItemInstance item in allItems)
+                {
+                    if (item == null || item.gameObject == null) continue;
+
+                    // Проверяем, находится ли предмет в руках у игрока
+                    bool isHeld = false;
+
+                    try
+                    {
+                        // Проверяем через holder
+                        var holderField = typeof(ItemInstance).GetField("holder",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                        if (holderField != null)
+                        {
+                            var holder = holderField.GetValue(item);
+                            if (holder != null)
+                            {
+                                isHeld = true;
+                                continue; // Пропускаем предмет, если он у кого-то в руках
+                            }
+                        }
+
+                        // Альтернативная проверка: есть ли у предмета родитель-игрок
+                        if (item.transform.parent != null)
+                        {
+                            string parentName = item.transform.parent.name.ToLower();
+                            if (parentName.Contains("player") || parentName.Contains("character") ||
+                                parentName.Contains("hand") || parentName.Contains("arm"))
+                            {
+                                isHeld = true;
+                                continue;
+                            }
+                        }
+                    }
+                    catch { }
+
+                    if (!isHeld)
+                    {
+                        try
+                        {
+                            UnityEngine.Object.Destroy(item.gameObject);
+                            destroyedCount++;
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogWarning($"Не удалось уничтожить предмет: {ex.Message}");
+                        }
+                    }
+                }
+
+                // Находим все объекты Pickup
+                Pickup[] allPickups = UnityEngine.Object.FindObjectsOfType<Pickup>();
+                int pickupDestroyed = 0;
+                int totalDestroyed = destroyedCount + pickupDestroyed;
+                logger.LogInfo($"🗑️ Уничтожено предметов: {totalDestroyed} (ItemInstance: {destroyedCount}, Pickup: {pickupDestroyed})");
+                Notification.Info("Items", $"Destroyed {totalDestroyed} items", NotificationDuration.med);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка уничтожения предметов: {ex.Message}");
+            }
+        }
+
+        private bool sleepLoopEnabled = false;
+        private Player selectedSleepTarget = null;
+        private Coroutine sleepLoopCoroutine;
         private void PlayersWindow(int windowID)
         {
             Player[] currentPlayers = allPlayers?.Where(p => p != null && !p.ai).ToArray() ?? new Player[0];
@@ -1820,6 +2290,22 @@ namespace ContentWarning
                         GUI.color = Color.white;
 
                         GUILayout.EndHorizontal();
+
+                        // --- ВСТАВЬТЕ ЭТОТ БЛОК ---
+                        GUILayout.BeginHorizontal();
+                        GUILayout.Space(20);
+
+                        bool isSleepLoopActive = sleepLoopEnabled && selectedSleepTarget == player;
+                        GUI.color = isSleepLoopActive ? Color.green : Color.gray;
+
+                        if (UITheme.DrawButton(isSleepLoopActive ? "🛏️ Sleep: ON" : "🛏️ Sleep: OFF", 25f))
+                        {
+                            ToggleSleepLoop(player);
+                        }
+
+                        GUI.color = Color.white;
+                        GUILayout.EndHorizontal();
+                        // --- КОНЕЦ БЛОКА ---
 
                         GUILayout.BeginHorizontal();
                         GUILayout.Space(20);
@@ -2195,6 +2681,245 @@ namespace ContentWarning
             GUI.DragWindow();
         }
 
+
+
+        /// <summary>
+        /// Переключает режим принудительного сна
+        /// </summary>
+        private void ToggleSleepLoop(Player player)
+        {
+            if (player == null) return;
+
+            if (sleepLoopEnabled && selectedSleepTarget == player)
+            {
+                // Выключаем
+                sleepLoopEnabled = false;
+                selectedSleepTarget = null;
+                if (sleepLoopCoroutine != null)
+                {
+                    StopCoroutine(sleepLoopCoroutine);
+                    sleepLoopCoroutine = null;
+                }
+                logger.LogInfo($"🛏️ Sleep loop OFF для {GetPlayerName(player)}");
+                Notification.Info("Sleep", $"Sleep OFF", NotificationDuration.sh);
+            }
+            else
+            {
+                // Включаем
+                if (sleepLoopCoroutine != null)
+                {
+                    StopCoroutine(sleepLoopCoroutine);
+                    sleepLoopCoroutine = null;
+                }
+                selectedSleepTarget = player;
+                sleepLoopEnabled = true;
+                sleepLoopCoroutine = StartCoroutine(SleepLoopCoroutine());
+                logger.LogInfo($"🛏️ Sleep loop ON для {GetPlayerName(player)}");
+                Notification.Info("Sleep", $"Sleep ON", NotificationDuration.sh);
+            }
+        }
+
+        /// <summary>
+        /// Корутина принудительного сна
+        /// </summary>
+        private IEnumerator SleepLoopCoroutine()
+        {
+            while (sleepLoopEnabled && selectedSleepTarget != null)
+            {
+                // Проверяем валидность цели
+                if (selectedSleepTarget == null || selectedSleepTarget.ai || selectedSleepTarget.data == null)
+                {
+                    StopSleepLoop();
+                    yield break;
+                }
+
+                // Проверяем жив ли игрок
+                if (selectedSleepTarget.data.dead)
+                {
+                    yield return new WaitForSeconds(1f);
+                    continue;
+                }
+
+                // Пытаемся уложить спать
+                bool success = TryForceSleep(selectedSleepTarget);
+
+                if (!success)
+                {
+                    // Если не получилось, пробуем альтернативный метод
+                    TrySleepAlternative(selectedSleepTarget);
+                }
+
+                yield return new WaitForSeconds(0.3f);
+            }
+
+            sleepLoopCoroutine = null;
+        }
+
+        /// <summary>
+        /// Пытается принудительно уложить спать
+        /// </summary>
+        private bool TryForceSleep(Player player)
+        {
+            try
+            {
+                if (player == null) return false;
+
+                // Метод 1: Ищем кровать и укладываем спать
+                Bed bed = FindBed();
+                if (bed != null)
+                {
+                    // Телепортируем игрока к кровати
+                    Vector3 bedPos = bed.transform.position;
+                    bedPos.y += 0.5f;
+                    player.transform.position = bedPos;
+
+                    // Укладываем спать
+                    bed.RequestSleep(player);
+                    logger.LogInfo($"🛏️ {GetPlayerName(player)} уложен спать через Bed");
+                    return true;
+                }
+
+                // Метод 2: Пытаемся через RPC
+                if (player.refs != null && player.refs.view != null)
+                {
+                    string[] sleepRPCs = new string[] {
+                "RPCA_Sleep",
+                "RPCA_GoToSleep",
+                "RPCA_FallAsleep",
+                "RPCA_RequestSleep"
+            };
+
+                    foreach (string rpcName in sleepRPCs)
+                    {
+                        try
+                        {
+                            var method = player.refs.view.GetType().GetMethod(rpcName);
+                            if (method != null)
+                            {
+                                player.refs.view.RPC(rpcName, RpcTarget.All, new object[0]);
+                                logger.LogInfo($"🛏️ {GetPlayerName(player)} уложен спать через RPC: {rpcName}");
+                                return true;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                return false;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"TryForceSleep error: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Альтернативный метод принудительного сна
+        /// </summary>
+        private void TrySleepAlternative(Player player)
+        {
+            try
+            {
+                if (player == null) return;
+
+                // Метод: Ищем компонент сна через рефлексию
+                Component[] components = player.GetComponents<Component>();
+                foreach (Component comp in components)
+                {
+                    if (comp == null) continue;
+
+                    string typeName = comp.GetType().Name;
+                    if (typeName.Contains("Sleep") || typeName.Contains("Bed") || typeName.Contains("Rest"))
+                    {
+                        try
+                        {
+                            // Пытаемся найти метод RequestSleep или Sleep
+                            var methods = comp.GetType().GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                            foreach (var method in methods)
+                            {
+                                if (method.Name.Contains("Sleep") || method.Name.Contains("Rest"))
+                                {
+                                    var parameters = method.GetParameters();
+                                    if (parameters.Length == 0)
+                                    {
+                                        method.Invoke(comp, null);
+                                        logger.LogInfo($"🛏️ {GetPlayerName(player)} уложен спать через {comp.GetType().Name}.{method.Name}");
+                                        return;
+                                    }
+                                    else if (parameters.Length == 1 && parameters[0].ParameterType == typeof(Player))
+                                    {
+                                        method.Invoke(comp, new object[] { player });
+                                        logger.LogInfo($"🛏️ {GetPlayerName(player)} уложен спать через {comp.GetType().Name}.{method.Name}");
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                // Последний метод: меняем состояние игрока напрямую
+                try
+                {
+                    // Ищем поле isSleeping или sleeping
+                    var fields = player.GetType().GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    foreach (var field in fields)
+                    {
+                        if (field.Name.ToLower().Contains("sleep") && field.FieldType == typeof(bool))
+                        {
+                            field.SetValue(player, true);
+                            logger.LogInfo($"🛏️ {GetPlayerName(player)} уложен спать через поле {field.Name}");
+                            return;
+                        }
+                    }
+                }
+                catch { }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"TrySleepAlternative error: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Находит кровать
+        /// </summary>
+        private Bed FindBed()
+        {
+            try
+            {
+                Bed[] beds = UnityEngine.Object.FindObjectsOfType<Bed>();
+                if (beds != null && beds.Length > 0)
+                {
+                    // Возвращаем первую попавшуюся кровать
+                    return beds[0];
+                }
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Останавливает sleep loop
+        /// </summary>
+        private void StopSleepLoop()
+        {
+            sleepLoopEnabled = false;
+            selectedSleepTarget = null;
+            if (sleepLoopCoroutine != null)
+            {
+                StopCoroutine(sleepLoopCoroutine);
+                sleepLoopCoroutine = null;
+            }
+            logger.LogInfo("🛏️ Sleep loop остановлен");
+        }
+
+
         private void RoomWindow(int windowID)
         {
             RoomMenuRect.width = 750;
@@ -2253,7 +2978,11 @@ namespace ContentWarning
                 if (UITheme.DrawButton("⏹ Stop Game", 28f))
                 {
                     StopGame();
-                    Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                    if (isMaster == false)
+                    {
+                        Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                    }
+
                 }
             }
             else
@@ -2261,7 +2990,10 @@ namespace ContentWarning
                 if (UITheme.DrawButton("▶ Start Game", 28f))
                 {
                     StartGame();
-                    Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                    if (isMaster == false)
+                    {
+                        Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                    }
                 }
             }
             GUILayout.EndVertical();
@@ -2427,13 +3159,15 @@ namespace ContentWarning
             {
                 ViewsController.CompleteQuest();
             }
-
-            GUILayout.BeginVertical("box");
             UITheme.Divider(5f);
-            UITheme.SectionLabel("Achievements");
-            if (UITheme.DrawButton("Unlock all", 25f))
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("Disconnect all players");
+            GUILayout.Space(2);
+            if (UITheme.DrawButton("Crash", 25f))
             {
-                Notification.Error("Achievements", "Not supported", NotificationDuration.sh);
+                DisconnectAllPlayers();
+                Notification.Info("Insightware", "Attempt disconnect...", NotificationDuration.sh);
+
             }
             GUILayout.EndVertical();
 
@@ -2461,16 +3195,30 @@ namespace ContentWarning
             GUILayout.Space(3);
             GUILayout.BeginHorizontal();
 
-            if (UITheme.DrawButton("🔘 Press Button", 28f))
+            if (UITheme.DrawButton("Press Button", 28f))
             {
                 DivingBellController.PressButton();
-                Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                if (isMaster == false)
+                {
+                    Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                }
+                else
+                {
+                    return;
+                }
             }
 
             if (UITheme.DrawButton("📍 Teleport", 28f))
             {
                 TeleportSelfToDome();
-                Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                if (isMaster == false)
+                {
+                    Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
+                }
+                else
+                {
+                    return;
+                }
             }
 
             if (DivingBellController.IsDoorOpen())
@@ -2507,6 +3255,8 @@ namespace ContentWarning
             ShowGameMenu = false;
             ShowAggroMenu = false;
             ShowTrollMenu = false;
+            ShowRaycastMenu = false;
+            ShowCrashMenu = false;
 
             GUI.FocusControl(null);
 
@@ -5080,12 +5830,15 @@ namespace ContentWarning
             catch { }
         }
 
+        private bool savedCrashState;
+
         private void Update()
         {
             if (Input.GetKeyDown(KeyCode.Insert))
             {
                 if (MenuOpen)
                 {
+                    // Сохраняем состояния всех меню
                     savedEspState = ShowEspMenu;
                     savedSelfState = ShowSelfMenu;
                     savedPlayersState = ShowPlayersMenu;
@@ -5095,11 +5848,14 @@ namespace ContentWarning
                     savedGameState = ShowGameMenu;
                     savedTrollState = ShowTrollMenu;
                     savedAggroState = ShowAggroMenu;
+                    savedRaycastState = ShowRaycastMenu;
+                    savedCrashState = ShowCrashMenu; // СОХРАНЯЕМ
 
                     CloseAllMenusForce();
                 }
                 else
                 {
+                    // Восстанавливаем состояния всех меню
                     MenuOpen = true;
                     ShowEspMenu = savedEspState;
                     ShowSelfMenu = savedSelfState;
@@ -5110,9 +5866,16 @@ namespace ContentWarning
                     ShowTrollMenu = savedTrollState;
                     ShowGameMenu = savedGameState;
                     ShowAggroMenu = savedAggroState;
+                    ShowRaycastMenu = savedRaycastState;
+                    ShowCrashMenu = savedCrashState; // ВОССТАНАВЛИВАЕМ
 
-                    logger.LogInfo($"🔓 Меню открыты. GameMenu: {ShowGameMenu}");
+                    logger.LogInfo($"🔓 Меню открыты. GameMenu: {ShowGameMenu}, CrashMenu: {ShowCrashMenu}");
                 }
+            }
+
+            if (rayDuplicateEnabled)
+            {
+                DuplicateController.Update();
             }
 
             if (rainbowFaceAll || allPlayers?.Any(p => RainbowFace.IsPlayerRainbowEnabled(p)) == true)

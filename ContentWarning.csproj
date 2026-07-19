@@ -127,10 +127,12 @@
     <Compile Include="Class1.cs" />
     <Compile Include="DayController.cs" />
     <Compile Include="DivingBellController.cs" />
+    <Compile Include="DuplicateController.cs" />
     <Compile Include="ESP.cs" />
     <Compile Include="GameObjectManager.cs" />
     <Compile Include="InsightwareMods.cs" />
     <Compile Include="KBInput.cs" />
+    <Compile Include="LobbyController.cs" />
     <Compile Include="MainController.cs" />
     <Compile Include="MoneyHack.cs" />
     <Compile Include="NameSpoofer.cs" />
