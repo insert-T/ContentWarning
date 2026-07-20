@@ -24,7 +24,6 @@ namespace ContentWarning
                 harmony = new Harmony("ins.insert.insightware.moneyhacks");
                 antiKickHarmony = new Harmony("ins.insert.insightware.antikick");
                 antiKickHarmony.PatchAll(typeof(AntiKickPatch));
-
                 Logger.LogInfo("[AntiKick] Загружен и всегда активен!");
 
                 gameObject = new GameObject("ContentWarningObject");

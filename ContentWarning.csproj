@@ -143,6 +143,7 @@
     <Compile Include="RainbowFace.cs" />
     <Compile Include="ReflectionUtil.cs" />
     <Compile Include="Render.cs" />
+    <Compile Include="RoomDestroy.cs" />
     <Compile Include="SceneInfo.cs" />
     <Compile Include="SUT2.cs" />
     <Compile Include="TrollFunctions.cs" />

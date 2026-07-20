@@ -1,6 +1,8 @@
 ﻿using BepInEx.Logging;
 using Content.Manager;
 using DefaultNamespace;
+using ExitGames.Client.Photon;
+using Insightware;
 using Photon.Pun;
 using Photon.Realtime;
 using System;
@@ -9,7 +11,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
-using Insightware;
 
 namespace ContentWarning
 {
@@ -43,6 +44,8 @@ namespace ContentWarning
 
         public bool ShowCrashMenu;
         public Rect CrashMenuRect = new Rect(400, 200, 350, 420);
+
+
 
         private bool savedEspState;
         private bool savedSelfState;
@@ -269,6 +272,8 @@ namespace ContentWarning
             return "Unknown";
         }
 
+        private bool isInGameScene = false;
+
         private void OnGUI()
         {
             UITheme.EnsureInitialized();
@@ -362,11 +367,11 @@ namespace ContentWarning
 
             if (ShowRaycastMenu)
             {
-                RaycastMenuRect = GUILayout.Window(11, RaycastMenuRect, RaycastToolWindow, "🎯 Raycast Tool | Insightware", UITheme.Window());
+                RaycastMenuRect = GUILayout.Window(11, RaycastMenuRect, RaycastToolWindow, " Raycast Tool | Insightware", UITheme.Window());
             }
             if (ShowCrashMenu)
             {
-                CrashMenuRect = GUILayout.Window(12, CrashMenuRect, CrashWindow, "💥 Crash Lobby | Insightware", UITheme.Window());
+                CrashMenuRect = GUILayout.Window(12, CrashMenuRect, CrashWindow, " Crash Lobby | Insightware", UITheme.Window());
             }
             if (espPlayers || espMonsters || espItems || espTriggers || espAggro)
             {
@@ -531,58 +536,6 @@ namespace ContentWarning
 
             GUI.color = Color.white;
 
-            UITheme.Divider(10f);
-
-            UITheme.SectionLabel("Room Settings");
-
-            if (PhotonNetwork.IsMasterClient)
-            {
-                GUILayout.BeginHorizontal();
-                if (UITheme.DrawButton("🔒 Lock Room", 28f))
-                {
-                    PhotonNetwork.CurrentRoom.IsOpen = false;
-                    PhotonNetwork.CurrentRoom.IsVisible = false;
-                    Notification.Info("Room", "Room locked!", NotificationDuration.ssh);
-                }
-                if (UITheme.DrawButton("🔓 Unlock Room", 28f))
-                {
-                    PhotonNetwork.CurrentRoom.IsOpen = true;
-                    PhotonNetwork.CurrentRoom.IsVisible = true;
-                    Notification.Info("Room", "Room unlocked!", NotificationDuration.ssh);
-                }
-                GUILayout.EndHorizontal();
-
-                GUILayout.BeginHorizontal();
-                if (UITheme.DrawButton("👥 Max Players 1", 28f))
-                {
-                    PhotonNetwork.CurrentRoom.MaxPlayers = 1;
-                    Notification.Info("Room", "Max players set to 1!", NotificationDuration.ssh);
-                }
-                if (UITheme.DrawButton("👥 Max Players 20", 28f))
-                {
-                    PhotonNetwork.CurrentRoom.MaxPlayers = 20;
-                    Notification.Info("Room", "Max players set to 20!", NotificationDuration.ssh);
-                }
-                GUILayout.EndHorizontal();
-
-                GUILayout.BeginHorizontal();
-                if (UITheme.DrawButton("📛 Change Room Name", 28f))
-                {
-                    if (PhotonNetwork.CurrentRoom != null)
-                    {
-                        string newName = "CRASHED_" + UnityEngine.Random.Range(0, 99999).ToString();
-                        LobbyController.ChangeRoomName(newName);
-                    }
-                }
-                GUILayout.EndHorizontal();
-            }
-            else
-            {
-                GUI.color = Color.gray;
-                GUILayout.Label("⚠️ You must be the HOST for these actions!", UITheme.Label);
-                GUI.color = Color.white;
-            }
-
             GUI.DragWindow();
         }
 
@@ -698,65 +651,146 @@ namespace ContentWarning
             logger.LogInfo($"NoClip скорость: {noClipSpeed:F1}");
         }
 
-        private void DisconnectAllPlayers()
+
+        public void KickAllPlayersRPC()
         {
             try
             {
-                if (!PhotonNetwork.IsMasterClient)
+                Debug.Log("=== KICK ALL PLAYERS (RPC) ===");
+
+                if (!PhotonNetwork.InRoom)
                 {
-                    Notification.Error("Crash", "You must be the host!", NotificationDuration.med);
+                    Debug.Log("Not in room!");
                     return;
                 }
 
-                logger.LogInfo(" Disconnecting all players...");
-                Notification.Info("Crash", "Kicking all players...", NotificationDuration.med);
+                // Находим все PhotonView
+                var views = UnityEngine.Object.FindObjectsOfType<PhotonView>();
 
-                // Получаем всех игроков в комнате
-                Photon.Realtime.Player[] players = PhotonNetwork.CurrentRoom.Players.Values.ToArray();
-
-                foreach (Photon.Realtime.Player player in players)
+                foreach (var view in views)
                 {
-                    if (player != null && !player.IsMasterClient)
+                    if (view != null && view.IsMine)
                     {
                         try
                         {
-                            // Кикаем игрока
+                            // Отправляем RPC всем игрокам
+                            view.RPC("RPC_ForceKick", RpcTarget.All, new object[0]);
+                            Debug.Log($"Sent kick RPC from: {view.name}");
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.LogError($"RPC failed: {ex.Message}");
+                        }
+                    }
+                }
+
+                // Выходим
+                Invoke("ForceLeaveRoom", 0.5f);
+
+                Debug.Log("=== ALL KICKED (RPC) ===");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"RPC error: {ex.Message}");
+            }
+        }
+
+        [PunRPC]
+        private void RPC_ForceKick()
+        {
+            try
+            {
+                Debug.Log($"Received kick RPC on {PhotonNetwork.LocalPlayer.NickName}");
+
+                // Отправляем событие кика для себя
+                object[] eventContent = new object[] { PhotonNetwork.LocalPlayer.ActorNumber };
+                RaiseEventOptions raiseEventOptions = new RaiseEventOptions
+                {
+                    Receivers = ReceiverGroup.All
+                };
+
+                PhotonNetwork.RaiseEvent(123, eventContent, raiseEventOptions, SendOptions.SendReliable);
+
+                // Выходим
+                PhotonNetwork.LeaveRoom();
+                PhotonNetwork.Disconnect();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"Self-kick error: {ex.Message}");
+            }
+        }
+
+        private void ForceLeaveRoom()
+        {
+            try
+            {
+                PhotonNetwork.LeaveRoom();
+                PhotonNetwork.Disconnect();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"Leave error: {ex.Message}");
+            }
+        }
+
+
+
+        public void RoomDestroy()
+        {
+            try
+            {
+                Debug.Log("=== DESTROYING ROOM ===");
+
+                if (!PhotonNetwork.InRoom)
+                {
+                    Debug.Log("Not in a room!");
+                    return;
+                }
+
+                if (!PhotonNetwork.IsMasterClient)
+                {
+                    Debug.Log("Not the host! Cannot destroy room.");
+                    return;
+                }
+
+                // 1. Закрываем комнату
+                PhotonNetwork.CurrentRoom.IsOpen = false;
+                PhotonNetwork.CurrentRoom.IsVisible = false;
+                PhotonNetwork.CurrentRoom.MaxPlayers = 0;
+                PhotonNetwork.CurrentRoom.EmptyRoomTtl = 0;
+
+                // 2. Обновляем свойства комнаты (чтобы изменения применились)
+                PhotonNetwork.CurrentRoom.SetCustomProperties(null);
+
+                // 3. Кикаем всех игроков через CloseConnection
+                foreach (var player in PhotonNetwork.CurrentRoom.Players.Values)
+                {
+                    if (player != null && !player.IsLocal)
+                    {
+                        try
+                        {
                             PhotonNetwork.CloseConnection(player);
-                            logger.LogInfo($"Kicked player: {player.NickName}");
+                            Debug.Log($"Kicked: {player.NickName}");
                         }
                         catch { }
                     }
                 }
 
-                // Если остались игроки, пробуем другие методы
-                if (PhotonNetwork.CurrentRoom.PlayerCount > 1)
-                {
-                    // Пытаемся изменить настройки комнаты для её разрушения
-                    PhotonNetwork.CurrentRoom.IsOpen = false;
-                    PhotonNetwork.CurrentRoom.IsVisible = false;
-                    PhotonNetwork.CurrentRoom.MaxPlayers = 0;
-
-                    // Отключаем всех через RPC
-                    PhotonView[] views = UnityEngine.Object.FindObjectsOfType<PhotonView>();
-                    foreach (PhotonView view in views)
-                    {
-                        if (view != null && view.IsMine)
-                        {
-                            try
-                            {
-                                view.RPC("RPCA_DisconnectPlayer", RpcTarget.All, new object[0]);
-                            }
-                            catch { }
-                        }
-                    }
-                }
-
-                logger.LogInfo("All players disconnected!");
+                // 4. Выходим через корутину
+                StartCoroutine(LeaveAfterDelay());
             }
             catch (Exception ex)
             {
-                logger.LogError($"Disconnect all error: {ex.Message}");
+                Debug.LogError($"Destroy room error: {ex.Message}");
             }
+        }
+
+        private IEnumerator LeaveAfterDelay()
+        {
+            yield return new WaitForSeconds(1f);
+            PhotonNetwork.LeaveRoom();
+            Debug.Log("Room destroyed, all players disconnected!");
         }
 
         private void VisorWindow(int windowID)
@@ -1711,161 +1745,6 @@ namespace ContentWarning
 
         private void GameWindow(int windowID)
         {
-            UITheme.SectionLabel("Day Manager");
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label($"Current Day: {SurfaceNetworkHandler.RoomStats?.CurrentDay ?? 0}", UITheme.Label);
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-1", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newDay = Mathf.Max(1, SurfaceNetworkHandler.RoomStats.CurrentDay - 1);
-                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
-                    logger.LogInfo($"День уменьшен до: {newDay}");
-                }
-            }
-            if (UITheme.DrawButton("+1", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newDay = SurfaceNetworkHandler.RoomStats.CurrentDay + 1;
-                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
-                    logger.LogInfo($"День увеличен до: {newDay}");
-                }
-            }
-            if (UITheme.DrawButton("+5", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newDay = SurfaceNetworkHandler.RoomStats.CurrentDay + 5;
-                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
-                    logger.LogInfo($"День увеличен до: {newDay}");
-                }
-            }
-            if (UITheme.DrawButton("Reset", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(1);
-                    logger.LogInfo("День сброшен до 1");
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(10f);
-
-            UITheme.SectionLabel("Quota Manager");
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label($"Current Quota: {SurfaceNetworkHandler.RoomStats?.CurrentQuota ?? 0}", UITheme.Label);
-            GUILayout.FlexibleSpace();
-            GUILayout.Label($"Target: {SurfaceNetworkHandler.RoomStats?.QuotaToReach ?? 0}", UITheme.Label);
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-100", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newQuota = Mathf.Max(0, SurfaceNetworkHandler.RoomStats.CurrentQuota - 100);
-                    SetQuotaValue(newQuota);
-                    logger.LogInfo($"Квота уменьшена до: {newQuota}");
-                }
-            }
-            if (UITheme.DrawButton("+100", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 100;
-                    SetQuotaValue(newQuota);
-                    logger.LogInfo($"Квота увеличена до: {newQuota}");
-                }
-            }
-            if (UITheme.DrawButton("+500", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 500;
-                    SetQuotaValue(newQuota);
-                    logger.LogInfo($"Квота увеличена до: {newQuota}");
-                }
-            }
-            if (UITheme.DrawButton("+1000", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 1000;
-                    SetQuotaValue(newQuota);
-                    logger.LogInfo($"Квота увеличена до: {newQuota}");
-                }
-            }
-            if (UITheme.DrawButton("Reset", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    SetQuotaValue(0);
-                    logger.LogInfo("Квота сброшена до 0");
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(10f);
-
-            UITheme.SectionLabel("Target Quota");
-
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-100", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newTarget = Mathf.Max(0, SurfaceNetworkHandler.RoomStats.QuotaToReach - 100);
-                    SetTargetQuotaValue(newTarget);
-                    logger.LogInfo($"Целевая квота уменьшена до: {newTarget}");
-                }
-            }
-            if (UITheme.DrawButton("+100", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 100;
-                    SetTargetQuotaValue(newTarget);
-                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
-                }
-            }
-            if (UITheme.DrawButton("+500", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 500;
-                    SetTargetQuotaValue(newTarget);
-                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
-                }
-            }
-            if (UITheme.DrawButton("+1000", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 1000;
-                    SetTargetQuotaValue(newTarget);
-                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
-                }
-            }
-            if (UITheme.DrawButton("Reset", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    SurfaceNetworkHandler.RoomStats.CalculateNewQuota(true);
-                    ForceUpdateStats();
-                    logger.LogInfo("Целевая квота сброшена");
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(10f);
 
             UITheme.SectionLabel("Monster Control");
 
@@ -2911,22 +2790,89 @@ namespace ContentWarning
         }
 
 
+        // ============================================================
+        //  НОВЫЕ ПОЛЯ КЛАССА — добавь рядом с disableRemoveMoney/selectedLevel и т.п.
+        // ============================================================
+        //
+        private int selectedTab = 0;
+        private static readonly string[] roomTabNames = { "Lobby", "Economy", "World", "Quota/tasks", "Room" };
+        private static readonly Color DangerAccent = new Color(0.82f, 0.32f, 0.32f);
+        private float crashArmedUntil = -1f;
+        private float crashArmedUntil1 = -1f;// "вооружение" кнопки Crash — требует повторного клика
+        //
+        // Если используешь UITheme.NotifyWindowOpened() для анимации появления — вызови его там же,
+        // где переключаешь RoomMenu на видимый (например, в методе, который открывает окно по хоткею).
+
+        // ============================================================
+        //  ЗАМЕНА ДЛЯ RoomWindow — было 750px "простынёй" из 8 секций подряд,
+        //  стало: сайдбар с 4 вкладками + контент только активной вкладки.
+        // ============================================================
+
         private void RoomWindow(int windowID)
         {
-            RoomMenuRect.width = 750;
+            RoomMenuRect.width = 760;
+            RoomMenuRect.height = 480;
 
-            string hostName = GetHostName();
-            int playerCount = PhotonNetwork.CurrentRoom?.PlayerCount ?? 0;
-            int maxPlayers = PhotonNetwork.CurrentRoom?.MaxPlayers ?? 0;
+            bool isMaster = PhotonNetwork.IsMasterClient;
 
             GUILayout.BeginHorizontal();
 
             // =============================================
-            // ===== ЛЕВАЯ КОЛОНКА =====
+            // ===== САЙДБАР =====
             // =============================================
-            GUILayout.BeginVertical(GUILayout.Width(355));
+            GUILayout.BeginVertical(GUILayout.Width(150));
+            GUILayout.Space(4f);
 
-            // --- Lobby Info ---
+
+
+            for (int i = 0; i < roomTabNames.Length; i++)
+               {
+                   Color? accent = (i == roomTabNames.Length - 1) ? DangerAccent : (Color?)null;
+                if (UITheme.DrawSidebarTab(roomTabNames[i], selectedTab == i, 32f))
+                {
+                  selectedTab = i;
+                }
+             }
+
+
+
+            GUILayout.FlexibleSpace();
+            GUILayout.EndVertical();
+
+            UITheme.Divider(1f);
+
+            // =============================================
+            // ===== КОНТЕНТ ВЫБРАННОЙ ВКЛАДКИ =====
+            // =============================================
+            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+
+            switch (selectedTab)
+            {
+                case 0: DrawLobbyTab(isMaster); break;
+                case 1: DrawEconomyTab(); break;
+                case 2: DrawWorldTab(isMaster); break;
+                case 3: DrawDangerTab(); break;
+                case 4: DrawRoomTab(isMaster); break;
+            }
+
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
+
+            GUI.DragWindow();
+        }
+
+
+
+
+        // ============================================================
+        //  LOBBY — статус лобби + старт/стоп игры
+        // ============================================================
+        private void DrawLobbyTab(bool isMaster)
+        {
+            string hostName = GetHostName();
+            int playerCount = PhotonNetwork.CurrentRoom?.PlayerCount ?? 0;
+            int maxPlayers = PhotonNetwork.CurrentRoom?.MaxPlayers ?? 0;
+
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("LOBBY INFO");
             GUILayout.Space(2);
@@ -2939,7 +2885,6 @@ namespace ContentWarning
 
             GUILayout.Space(3);
             GUILayout.BeginHorizontal();
-            bool isMaster = PhotonNetwork.IsMasterClient;
             if (isMaster)
             {
                 GUI.enabled = false;
@@ -2958,7 +2903,6 @@ namespace ContentWarning
 
             UITheme.Divider(5f);
 
-            // --- Game Control ---
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("GAME CONTROL");
             GUILayout.Space(2);
@@ -2969,11 +2913,7 @@ namespace ContentWarning
                 if (UITheme.DrawButton("⏹ Stop Game", 28f))
                 {
                     StopGame();
-                    if (isMaster == false)
-                    {
-                        Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
-                    }
-
+                    if (!isMaster) Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
                 }
             }
             else
@@ -2981,21 +2921,122 @@ namespace ContentWarning
                 if (UITheme.DrawButton("▶ Start Game", 28f))
                 {
                     StartGame();
-                    if (isMaster == false)
-                    {
-                        Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
-                    }
+                    if (!isMaster) Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
                 }
             }
             GUILayout.EndVertical();
 
-            UITheme.Divider(5f);
+            UITheme.SectionLabel("Day Manager");
 
-            // --- Money Changer ---
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Current Day: {SurfaceNetworkHandler.RoomStats?.CurrentDay ?? 0}", UITheme.Label);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("-1", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newDay = Mathf.Max(1, SurfaceNetworkHandler.RoomStats.CurrentDay - 1);
+                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
+                    logger.LogInfo($"День уменьшен до: {newDay}");
+                }
+            }
+            if (UITheme.DrawButton("+1", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newDay = SurfaceNetworkHandler.RoomStats.CurrentDay + 1;
+                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
+                    logger.LogInfo($"День увеличен до: {newDay}");
+                }
+            }
+            if (UITheme.DrawButton("+5", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newDay = SurfaceNetworkHandler.RoomStats.CurrentDay + 5;
+                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
+                    logger.LogInfo($"День увеличен до: {newDay}");
+                }
+            }
+            if (UITheme.DrawButton("Reset", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(1);
+                    logger.LogInfo("День сброшен до 1");
+                }
+            }
+            GUILayout.EndHorizontal();
+            UITheme.Divider(10f);
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("DISCONNECT ALL PLAYERS", DangerAccent);
+            GUILayout.Space(2);
+
+            bool armed = crashArmedUntil > Time.realtimeSinceStartup;
+            string crashLabel = armed ? "⚠ Confirm Crash?" : "Crash";
+
+            if (UITheme.DrawButton(crashLabel, 25f))
+            {
+                if (armed)
+                {
+                    crashArmedUntil = -1f;
+                    KickAllPlayersRPC();
+                    Notification.Info("Insightware", "Attempt disconnect...", NotificationDuration.sh);
+                }
+                else
+                {
+                    crashArmedUntil = Time.realtimeSinceStartup + 3f; 
+                }
+            }
+
+            if (armed)
+            {
+                GUILayout.Label("Нажми ещё раз в течение 3 сек, чтобы подтвердить", UITheme.Label);
+            }
+
+            GUILayout.EndVertical();
+            UITheme.Divider(10f);
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("Room destroy", DangerAccent);
+            GUILayout.Space(2);
+
+            bool armed1 = crashArmedUntil1 > Time.realtimeSinceStartup;
+            string crash1Label21 = armed1 ? "⚠ Confirm destroy?" : "Room destroy";
+
+            if (UITheme.DrawButton(crash1Label21, 25f))
+            {
+                if (armed1)
+                {
+                    crashArmedUntil1 = -1f;
+                    RoomDestroy();
+                    Notification.Info("Insightware", "Attempt destroy...", NotificationDuration.sh);
+                }
+                else
+                {
+                    crashArmedUntil1 = Time.realtimeSinceStartup + 3f;
+                }
+            }
+
+            if (armed1)
+            {
+                GUILayout.Label("Нажми ещё раз в течение 3 сек, чтобы подтвердить", UITheme.Label);
+            }
+
+            GUILayout.EndVertical();
+            UITheme.Divider(10f);
+        }
+
+        // ============================================================
+        //  ECONOMY — деньги, мета-монеты, связанные с экономикой тумблеры
+        // ============================================================
+        private void DrawEconomyTab()
+        {
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("MONEY");
             GUILayout.Space(2);
-
             GUILayout.BeginHorizontal();
             if (UITheme.DrawButton("+1000", 25f)) AddMoneyToPlayer(1000);
             if (UITheme.DrawButton("+5000", 25f)) AddMoneyToPlayer(5000);
@@ -3005,11 +3046,9 @@ namespace ContentWarning
 
             UITheme.Divider(5f);
 
-            // --- Meta Coins ---
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("META COINS");
             GUILayout.Space(2);
-
             try
             {
                 int currentMC = GetCurrentMetaCoins();
@@ -3019,7 +3058,6 @@ namespace ContentWarning
                 GUILayout.EndHorizontal();
             }
             catch { }
-
             GUILayout.BeginHorizontal();
             if (UITheme.DrawButton("+1000", 25f)) AddMetaCoins(1000);
             if (UITheme.DrawButton("+5000", 25f)) AddMetaCoins(5000);
@@ -3029,7 +3067,6 @@ namespace ContentWarning
 
             UITheme.Divider(5f);
 
-            // --- Money Hacks (перенесены из правой колонки) ---
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("HACKS");
             GUILayout.Space(2);
@@ -3044,18 +3081,16 @@ namespace ContentWarning
             if (newFreeShop != freeShopItems) freeShopItems = newFreeShop;
 
             GUILayout.EndVertical();
-            GUILayout.EndVertical();
+        }
 
-            // =============================================
-            // ===== ПРАВАЯ КОЛОНКА =====
-            // =============================================
-            GUILayout.BeginVertical(GUILayout.Width(355));
-
-            // --- Time of Day ---
+        // ============================================================
+        //  WORLD — время суток, дни, уровень, шар (Diving Bell)
+        // ============================================================
+        private void DrawWorldTab(bool isMaster)
+        {
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("TIME OF DAY");
             GUILayout.Space(2);
-
             try
             {
                 EveningToggler toggler = UnityEngine.Object.FindObjectOfType<EveningToggler>();
@@ -3071,7 +3106,6 @@ namespace ContentWarning
                 }
             }
             catch { }
-
             GUILayout.BeginHorizontal();
             if (UITheme.DrawButton("☀ Morning", 28f)) SetTimeOfDay("Morning");
             if (UITheme.DrawButton("🌙 Evening", 28f)) SetTimeOfDay("Evening");
@@ -3080,13 +3114,10 @@ namespace ContentWarning
 
             UITheme.Divider(5f);
 
-            // --- Days Manager ---
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("DAYS");
             GUILayout.Space(2);
-
             GUILayout.Label($"Current: {DayController.GetStatusText()}", UITheme.Label);
-
             GUILayout.BeginHorizontal();
             if (UITheme.DrawButton("-1", 25f)) DayController.AddDaysPerQuota(-1);
             if (UITheme.DrawButton("+1", 25f)) DayController.AddDaysPerQuota(1);
@@ -3110,67 +3141,24 @@ namespace ContentWarning
 
             UITheme.Divider(5f);
 
-            // --- Select Level ---
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("LEVEL");
             GUILayout.Space(2);
-
             GUILayout.BeginHorizontal();
-
             for (int i = 0; i < levelNames.Length; i++)
             {
-                bool isSelected = (selectedLevel == i);
-                GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
-
                 if (UITheme.DrawButton(levelNames[i], 28f))
                 {
                     selectedLevel = i;
                     SetLevel(i);
                     logger.LogInfo($"Выбран уровень: {levelSceneNames[i]}");
                 }
-
-                GUI.backgroundColor = Color.gray;
             }
-
             GUILayout.EndHorizontal();
-
             string currentLevel = GetCurrentLevelName();
             GUILayout.Label($"Current: {currentLevel}", UITheme.Label);
-
             GUILayout.EndVertical();
 
-            UITheme.Divider(5f);
-
-            // --- Task Views ---
-            GUILayout.BeginVertical("box");
-            UITheme.SectionLabel("Task Views");
-            GUILayout.Space(2);
-
-            if (UITheme.DrawButton("✅ Complete Quest", 28f))
-            {
-                ViewsController.CompleteQuest();
-            }
-            UITheme.Divider(5f);
-            GUILayout.BeginVertical("box");
-            UITheme.SectionLabel("Disconnect all players");
-            GUILayout.Space(2);
-            if (UITheme.DrawButton("Crash", 25f))
-            {
-                DisconnectAllPlayers();
-                Notification.Info("Insightware", "Attempt disconnect...", NotificationDuration.sh);
-
-            }
-            GUILayout.EndVertical();
-
-            GUILayout.EndVertical();
-
-            GUILayout.EndVertical();
-
-            GUILayout.EndHorizontal();
-
-            // =============================================
-            // ===== НИЖНИЙ БЛОК: DIVING BELL CONTROL =====
-            // =============================================
             UITheme.Divider(5f);
 
             GUILayout.BeginVertical("box");
@@ -3189,27 +3177,13 @@ namespace ContentWarning
             if (UITheme.DrawButton("Press Button", 28f))
             {
                 DivingBellController.PressButton();
-                if (isMaster == false)
-                {
-                    Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
-                }
-                else
-                {
-                    return;
-                }
+                if (!isMaster) Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
             }
 
             if (UITheme.DrawButton("📍 Teleport", 28f))
             {
                 TeleportSelfToDome();
-                if (isMaster == false)
-                {
-                    Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
-                }
-                else
-                {
-                    return;
-                }
+                if (!isMaster) Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
             }
 
             if (DivingBellController.IsDoorOpen())
@@ -3231,9 +3205,186 @@ namespace ContentWarning
             }
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
-
-            GUI.DragWindow();
         }
+
+        // ============================================================
+        //  DANGER ZONE — деструктивные/необратимые действия, отделены от
+        //  всего остального и требуют повторного подтверждения для Crash.
+        // ============================================================
+        private void DrawDangerTab()
+        {
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("TASK VIEWS");
+            GUILayout.Space(2);
+            if (UITheme.DrawButton("✅ Complete Quest", 28f))
+            {
+                ViewsController.CompleteQuest();
+            }
+            GUILayout.EndVertical();
+
+            UITheme.Divider(5f);
+
+            UITheme.SectionLabel("Quota Manager");
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Current Quota: {SurfaceNetworkHandler.RoomStats?.CurrentQuota ?? 0}", UITheme.Label);
+            GUILayout.FlexibleSpace();
+            GUILayout.Label($"Target: {SurfaceNetworkHandler.RoomStats?.QuotaToReach ?? 0}", UITheme.Label);
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("-100", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newQuota = Mathf.Max(0, SurfaceNetworkHandler.RoomStats.CurrentQuota - 100);
+                    SetQuotaValue(newQuota);
+                    logger.LogInfo($"Квота уменьшена до: {newQuota}");
+                }
+            }
+            if (UITheme.DrawButton("+100", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 100;
+                    SetQuotaValue(newQuota);
+                    logger.LogInfo($"Квота увеличена до: {newQuota}");
+                }
+            }
+            if (UITheme.DrawButton("+500", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 500;
+                    SetQuotaValue(newQuota);
+                    logger.LogInfo($"Квота увеличена до: {newQuota}");
+                }
+            }
+            if (UITheme.DrawButton("+1000", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newQuota = SurfaceNetworkHandler.RoomStats.CurrentQuota + 1000;
+                    SetQuotaValue(newQuota);
+                    logger.LogInfo($"Квота увеличена до: {newQuota}");
+                }
+            }
+            if (UITheme.DrawButton("Reset", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    SetQuotaValue(0);
+                    logger.LogInfo("Квота сброшена до 0");
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            UITheme.Divider(10f);
+
+            UITheme.SectionLabel("Target Quota");
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("-100", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newTarget = Mathf.Max(0, SurfaceNetworkHandler.RoomStats.QuotaToReach - 100);
+                    SetTargetQuotaValue(newTarget);
+                    logger.LogInfo($"Целевая квота уменьшена до: {newTarget}");
+                }
+            }
+            if (UITheme.DrawButton("+100", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 100;
+                    SetTargetQuotaValue(newTarget);
+                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
+                }
+            }
+            if (UITheme.DrawButton("+500", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 500;
+                    SetTargetQuotaValue(newTarget);
+                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
+                }
+            }
+            if (UITheme.DrawButton("+1000", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    int newTarget = SurfaceNetworkHandler.RoomStats.QuotaToReach + 1000;
+                    SetTargetQuotaValue(newTarget);
+                    logger.LogInfo($"Целевая квота увеличена до: {newTarget}");
+                }
+            }
+            if (UITheme.DrawButton("Reset", 28f))
+            {
+                if (SurfaceNetworkHandler.RoomStats != null)
+                {
+                    SurfaceNetworkHandler.RoomStats.CalculateNewQuota(true);
+                    ForceUpdateStats();
+                    logger.LogInfo("Целевая квота сброшена");
+                }
+            }
+            GUILayout.EndHorizontal();
+        }
+
+        private void DrawRoomTab(bool IsMaster)
+        {
+            UITheme.SectionLabel("Room Settings");
+
+            if (PhotonNetwork.IsMasterClient)
+            {
+                GUILayout.BeginHorizontal();
+                if (UITheme.DrawButton("🔒 Lock Room", 28f))
+                {
+                    PhotonNetwork.CurrentRoom.IsOpen = false;
+                    PhotonNetwork.CurrentRoom.IsVisible = false;
+                    Notification.Info("Room", "Room locked!", NotificationDuration.ssh);
+                }
+                if (UITheme.DrawButton("🔓 Unlock Room", 28f))
+                {
+                    PhotonNetwork.CurrentRoom.IsOpen = true;
+                    PhotonNetwork.CurrentRoom.IsVisible = true;
+                    Notification.Info("Room", "Room unlocked!", NotificationDuration.ssh);
+                }
+                GUILayout.EndHorizontal();
+
+                GUILayout.BeginHorizontal();
+                if (UITheme.DrawButton("👥 Max Players 1", 28f))
+                {
+                    PhotonNetwork.CurrentRoom.MaxPlayers = 1;
+                    Notification.Info("Room", "Max players set to 1!", NotificationDuration.ssh);
+                }
+                if (UITheme.DrawButton("👥 Max Players 20", 28f))
+                {
+                    PhotonNetwork.CurrentRoom.MaxPlayers = 20;
+                    Notification.Info("Room", "Max players set to 20!", NotificationDuration.ssh);
+                }
+                GUILayout.EndHorizontal();
+
+                GUILayout.BeginHorizontal();
+                if (UITheme.DrawButton("📛 Change Room Name", 28f))
+                {
+                    if (PhotonNetwork.CurrentRoom != null)
+                    {
+                        string newName = "CRASHED_" + UnityEngine.Random.Range(0, 99999).ToString();
+                        LobbyController.ChangeRoomName(newName);
+                    }
+                }
+                GUILayout.EndHorizontal();
+            }
+            else
+            {
+                GUI.color = Color.gray;
+                GUILayout.Label("⚠️ You must be the HOST for these actions!", UITheme.Label);
+                GUI.color = Color.white;
+            }
+        }
+
         private void CloseAllMenusForce()
         {
             MenuOpen = false;
@@ -5823,6 +5974,11 @@ namespace ContentWarning
 
         private bool savedCrashState;
 
+
+
+
+
+
         private void Update()
         {
             if (Input.GetKeyDown(KeyCode.Insert))
@@ -5840,7 +5996,7 @@ namespace ContentWarning
                     savedTrollState = ShowTrollMenu;
                     savedAggroState = ShowAggroMenu;
                     savedRaycastState = ShowRaycastMenu;
-                    savedCrashState = ShowCrashMenu; // СОХРАНЯЕМ
+                    savedCrashState = ShowCrashMenu;
 
                     CloseAllMenusForce();
                 }
@@ -5858,11 +6014,14 @@ namespace ContentWarning
                     ShowGameMenu = savedGameState;
                     ShowAggroMenu = savedAggroState;
                     ShowRaycastMenu = savedRaycastState;
-                    ShowCrashMenu = savedCrashState; // ВОССТАНАВЛИВАЕМ
+                    ShowCrashMenu = savedCrashState;
 
                     logger.LogInfo($"🔓 Меню открыты. GameMenu: {ShowGameMenu}, CrashMenu: {ShowCrashMenu}");
                 }
             }
+
+
+
 
             if (rayDuplicateEnabled)
             {
