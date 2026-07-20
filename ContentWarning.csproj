@@ -129,6 +129,7 @@
     <Compile Include="DivingBellController.cs" />
     <Compile Include="DuplicateController.cs" />
     <Compile Include="ESP.cs" />
+    <Compile Include="ESPstyle.cs" />
     <Compile Include="GameObjectManager.cs" />
     <Compile Include="InsightwareMods.cs" />
     <Compile Include="KBInput.cs" />

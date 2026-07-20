@@ -48,7 +48,7 @@ namespace ContentWarning
             }
         }
 
-        private string[] enemyNames = new string[] { "AnglerMimic", "BarnacleBall", "BigSlap", "Bombs", "Dog", "Ear", "EyeGuy", "Flicker", "Ghost", "Jelly", "Knifo", "Larva", "MimicInfiltrator", "Mouthe", "Slurper", "Snatcho", "Spider", "Snail", "Toolkit_Fan", "Toolkit_Hammer", "Toolkit_Iron", "Toolkit_Vaccum", "Toolkit_Wisk", "Weeping", "Zombe" };
+        private string[] enemyNames = new string[] { "AnglerMimic", "Harpooner", "BarnacleBall", "Fire", "BigSlap", "BigSlap_Small", "BlackHoleBot", "ButtonRobot", "CamCreep", "Mime", "Bombs", "Dog", "Ear", "EyeGuy", "Flicker", "Ghost", "Jello", "Knifo", "Larva", "Infiltrator2", "Mouthe", "Streamer", "", "Slurper", "Snatcho", "Spider", "SnailSpawner", "Toolkit_Fan", "Toolkit_Hammer", "Toolkit_Iron", "Toolkit_Vaccum", "Toolkit_Wisk", "Weeping", "Zombe", "Arms" };
         public static void Toggle4()
         {
             Enabled = !Enabled;

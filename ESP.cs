@@ -10,9 +10,7 @@ namespace ContentWarning
     public static class ESPRenderer
     {
         // ==========================================
-        // ===== НАСТРОЙКИ (СИНХРОНИЗИРУЮТСЯ ИЗ MAINCONTROLLER) =====
-        // ==========================================
-        // ===== PLAYER ESP SETTINGS =====
+        // ===== НАСТРОЙКИ =====
         // ==========================================
         public static bool ShowPlayerBox = false;
         public static bool ShowPlayerCornerBox = false;
@@ -21,18 +19,12 @@ namespace ContentWarning
         public static bool ShowPlayerTracers = false;
         public static bool ShowPlayerSkeleton = false;
 
-        // ==========================================
-        // ===== MONSTER ESP SETTINGS =====
-        // ==========================================
         public static bool ShowMonsterBox = false;
         public static bool ShowMonsterCornerBox = false;
         public static bool ShowMonsterNames = true;
         public static bool ShowMonsterDistance = true;
         public static bool ShowMonsterTracers = false;
 
-        // ==========================================
-        // ===== COMMON SETTINGS =====
-        // ==========================================
         public static bool ShowAggro = false;
 
         // ==========================================
@@ -44,7 +36,7 @@ namespace ContentWarning
         // ==========================================
         // ===== ЦВЕТА =====
         // ==========================================
-        private static readonly RGBAColor PlayerColor = new RGBAColor(255, 105, 180, 1f); // Ярко-розовый (Hot Pink)/ Розовый
+        private static readonly RGBAColor PlayerColor = new RGBAColor(255, 105, 180, 1f);
         private static readonly RGBAColor MonsterColor = new RGBAColor(255, 0, 0, 1f);
         private static readonly RGBAColor TriggerColor = new RGBAColor(0, 255, 255, 1f);
         private static readonly RGBAColor ItemColor = new RGBAColor(255, 255, 0, 1f);
@@ -60,11 +52,8 @@ namespace ContentWarning
         private static Camera cachedCamera;
         private static Player localPlayer;
         private static float maxRenderDistance = 150f;
-        private static int textSize = 12;
-        private static GUIStyle smallLabelStyle;
         private static Texture2D whiteTexture;
 
-        // Специальные предметы
         private static float specialItemsTimer;
         private static Flashlight[] flashlights = Array.Empty<Flashlight>();
         private static Defib[] defibs = Array.Empty<Defib>();
@@ -73,9 +62,9 @@ namespace ContentWarning
         private static RescueHook[] rescueHooks = Array.Empty<RescueHook>();
 
         // ==========================================
-        // ===== СПИСОК МОНСТРОВ =====
+        // ===== СПИСОК ИЗВЕСТНЫХ МОНСТРОВ =====
         // ==========================================
-        private static readonly string[] monsterList = new string[]
+        private static readonly string[] KnownMonsters = new string[]
         {
             "AnglerMimic", "BarnacleBall", "BigSlap", "Bombs", "Dog", "Ear",
             "EyeGuy", "Flicker", "Ghost", "Jelly", "Knifo", "Larva",
@@ -141,12 +130,6 @@ namespace ContentWarning
             maxRenderDistance = distance;
         }
 
-        public static void SetTextSize(int size)
-        {
-            textSize = Mathf.Clamp(size, 8, 20);
-            smallLabelStyle = null;
-        }
-
         public static void Update()
         {
             if (cachedCamera == null)
@@ -155,7 +138,6 @@ namespace ContentWarning
             localPlayer = Player.localPlayer;
             ESPCache.Update();
 
-            // Обновляем специальные предметы
             specialItemsTimer += Time.deltaTime;
             if (specialItemsTimer >= SpecialItemsInterval)
             {
@@ -201,28 +183,17 @@ namespace ContentWarning
                 Color color = PlayerColor.GetColor();
                 string name = GetPlayerName(player);
 
-                // === БОКС ===
-                if (ShowPlayerBox)
-                    DrawBox(bounds, color);
+                if (ShowPlayerBox) DrawBox(bounds, color);
+                if (ShowPlayerCornerBox) DrawCornerBox(bounds, color);
+                if (ShowPlayerTracers) DrawTracer(player.transform.position, color);
+                if (ShowPlayerSkeleton) DrawSkeleton(player, color);
 
-                if (ShowPlayerCornerBox)
-                    DrawCornerBox(bounds, color);
-
-                // === TRACER ===
-                if (ShowPlayerTracers)
-                    DrawTracer(player.transform.position, color);
-
-                // === SKELETON ===
-                if (ShowPlayerSkeleton)
-                    DrawSkeleton(player, color);
-
-                // === ТЕКСТ ===
                 string label = "";
                 if (ShowPlayerNames) label += name;
                 if (ShowPlayerDistance) label += $" [{distance:F1}m]";
 
                 if (!string.IsNullOrEmpty(label))
-                    DrawString(screenPos, label, color, true);
+                    DrawStyledLabel(screenPos, label, color);
             }
         }
 
@@ -239,8 +210,8 @@ namespace ContentWarning
                 if (a == null) return 1;
                 if (b == null) return -1;
 
-                string nameA = GetMonsterTypeName(a);
-                string nameB = GetMonsterTypeName(b);
+                string nameA = GetMonsterName(a);
+                string nameB = GetMonsterName(b);
 
                 int indexA = GetMonsterIndex(nameA);
                 int indexB = GetMonsterIndex(nameB);
@@ -257,28 +228,19 @@ namespace ContentWarning
 
                 Rect bounds = GetBounds(monster.transform.position);
                 Color color = GetMonsterColor(monster);
-                string name = GetMonsterDisplayName(monster);
+                string name = GetMonsterName(monster);
 
-                // === БОКС ===
-                if (ShowMonsterBox)
-                    DrawBox(bounds, color);
+                if (ShowMonsterBox) DrawBox(bounds, color);
+                if (ShowMonsterCornerBox) DrawCornerBox(bounds, color);
+                if (ShowMonsterTracers) DrawTracer(monster.transform.position, color);
 
-                if (ShowMonsterCornerBox)
-                    DrawCornerBox(bounds, color);
-
-                // === TRACER ===
-                if (ShowMonsterTracers)
-                    DrawTracer(monster.transform.position, color);
-
-                // === ТЕКСТ ===
                 string label = "";
                 if (ShowMonsterNames) label += name;
                 if (ShowMonsterDistance) label += $" [{distance:F1}m]";
 
                 if (!string.IsNullOrEmpty(label))
-                    DrawString(screenPos, label, color, true);
+                    DrawStyledLabel(screenPos, label, color);
 
-                // === AGGRO ===
                 if (showAggro)
                 {
                     string aggroInfo = GetMonsterAggroInfo(monster);
@@ -288,19 +250,209 @@ namespace ContentWarning
                         aggroPos.y += 18f;
 
                         Color aggroColor = Color.white;
-                        if (monster.attacking)
-                            aggroColor = Color.red;
-                        else if (monster.aggro)
-                            aggroColor = new Color(1f, 0.5f, 0f);
-                        else if (monster.suspicionValue > 0.5f)
-                            aggroColor = Color.yellow;
-                        else
-                            aggroColor = new Color(0.7f, 0.7f, 0.7f);
+                        if (monster.attacking) aggroColor = Color.red;
+                        else if (monster.aggro) aggroColor = new Color(1f, 0.5f, 0f);
+                        else if (monster.suspicionValue > 0.5f) aggroColor = Color.yellow;
+                        else aggroColor = new Color(0.7f, 0.7f, 0.7f);
 
-                        DrawString(aggroPos, aggroInfo, aggroColor, true);
+                        DrawStyledLabel(aggroPos, aggroInfo, aggroColor);
                     }
                 }
             }
+        }
+
+        // ==========================================
+        // ===== ПОЛУЧЕНИЕ ИМЕНИ МОНСТРА =====
+        // ==========================================
+        private static string GetMonsterName(Bot monster)
+        {
+            if (monster == null) return "Unknown";
+
+            try
+            {
+                // 1. Пытаемся получить через MonsterSyncer
+                MonsterSyncer syncer = monster.GetComponent<MonsterSyncer>();
+                if (syncer != null)
+                {
+                    FieldInfo playerField = typeof(MonsterSyncer).GetField("player",
+                        BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (playerField != null)
+                    {
+                        Player player = playerField.GetValue(syncer) as Player;
+                        if (player != null)
+                        {
+                            string playerName = GetPlayerNameFromMonster(player);
+                            if (!string.IsNullOrEmpty(playerName) && playerName != "Player")
+                                return playerName;
+                        }
+                    }
+                }
+
+                // 2. Пытаемся получить через Player
+                Player monsterPlayer = monster.GetComponent<Player>();
+                if (monsterPlayer != null)
+                {
+                    string playerName = GetPlayerNameFromMonster(monsterPlayer);
+                    if (!string.IsNullOrEmpty(playerName) && playerName != "Player")
+                        return playerName;
+                }
+
+                // 3. Получаем имя GameObject
+                string name = monster.gameObject.name;
+                if (name.Contains("(Clone)"))
+                    name = name.Replace("(Clone)", "").Trim();
+
+                // 4. Проверяем по известному списку
+                foreach (string known in KnownMonsters)
+                {
+                    if (string.Equals(name, known, StringComparison.OrdinalIgnoreCase))
+                        return known;
+                }
+
+                // 5. Проверяем родителя
+                Transform parent = monster.transform.parent;
+                while (parent != null)
+                {
+                    string parentName = parent.name;
+                    if (parentName.Contains("(Clone)"))
+                        parentName = parentName.Replace("(Clone)", "").Trim();
+
+                    foreach (string known in KnownMonsters)
+                    {
+                        if (string.Equals(parentName, known, StringComparison.OrdinalIgnoreCase))
+                            return known;
+                    }
+                    parent = parent.parent;
+                }
+
+                // 6. Проверяем дочерние объекты с MeshRenderer
+                Renderer[] renderers = monster.GetComponentsInChildren<Renderer>();
+                foreach (Renderer renderer in renderers)
+                {
+                    if (renderer == null || renderer.gameObject == null) continue;
+                    string childName = renderer.gameObject.name;
+                    if (childName.Contains("(Clone)"))
+                        childName = childName.Replace("(Clone)", "").Trim();
+
+                    foreach (string known in KnownMonsters)
+                    {
+                        if (string.Equals(childName, known, StringComparison.OrdinalIgnoreCase))
+                            return known;
+                    }
+
+                    if (!string.IsNullOrEmpty(childName) &&
+                        childName != "Bot" &&
+                        childName != "Character" &&
+                        childName != "Monster" &&
+                        childName != "Model" &&
+                        childName != "Body" &&
+                        childName != "Mesh")
+                        return childName;
+                }
+
+                // 7. Пытаемся получить через тип
+                string typeName = monster.GetType().Name;
+                if (!string.IsNullOrEmpty(typeName) &&
+                    typeName != "Bot" &&
+                    typeName != "Character" &&
+                    typeName != "Monster")
+                {
+                    typeName = typeName.Replace("AI", "").Replace("Controller", "").Replace("Behaviour", "");
+                    return typeName;
+                }
+
+                // 8. Если имя "Bot" или "Character" - пробуем найти префаб
+                if (name == "Bot" || name == "Character" || name == "Monster")
+                {
+                    // Ищем по префабу
+                    GameObject prefab = GetPrefabFromBot(monster);
+                    if (prefab != null)
+                    {
+                        string prefabName = prefab.name;
+                        if (prefabName.Contains("(Clone)"))
+                            prefabName = prefabName.Replace("(Clone)", "").Trim();
+
+                        foreach (string known in KnownMonsters)
+                        {
+                            if (string.Equals(prefabName, known, StringComparison.OrdinalIgnoreCase))
+                                return known;
+                        }
+
+                        if (prefabName != "Bot" && prefabName != "Character" && prefabName != "Monster")
+                            return prefabName;
+                    }
+                }
+
+                // 9. Последняя попытка - ищем в дочерних объектах по ключевым словам
+                Transform[] allChildren = monster.GetComponentsInChildren<Transform>();
+                foreach (Transform child in allChildren)
+                {
+                    string childName = child.name;
+                    if (childName.Contains("(Clone)"))
+                        childName = childName.Replace("(Clone)", "").Trim();
+
+                    foreach (string known in KnownMonsters)
+                    {
+                        if (string.Equals(childName, known, StringComparison.OrdinalIgnoreCase))
+                            return known;
+                    }
+                }
+
+                return "Monster";
+            }
+            catch
+            {
+                return "Monster";
+            }
+        }
+
+        private static GameObject GetPrefabFromBot(Bot bot)
+        {
+            try
+            {
+                // Пробуем через MonsterSyncer
+                MonsterSyncer syncer = bot.GetComponent<MonsterSyncer>();
+                if (syncer != null)
+                {
+                    FieldInfo prefabField = typeof(MonsterSyncer).GetField("prefab",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (prefabField != null)
+                    {
+                        GameObject prefab = prefabField.GetValue(syncer) as GameObject;
+                        if (prefab != null)
+                            return prefab;
+                    }
+                }
+
+                // Пробуем через Bot
+                FieldInfo botPrefabField = typeof(Bot).GetField("prefab",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (botPrefabField != null)
+                {
+                    GameObject prefab = botPrefabField.GetValue(bot) as GameObject;
+                    if (prefab != null)
+                        return prefab;
+                }
+
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static int GetMonsterIndex(string monsterName)
+        {
+            for (int i = 0; i < KnownMonsters.Length; i++)
+            {
+                if (string.Equals(KnownMonsters[i], monsterName, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            return int.MaxValue;
         }
 
         // ==========================================
@@ -316,7 +468,7 @@ namespace ContentWarning
                 if (!TryProjectToScreen(worldPos, out Vector2 screenPos, out float distance)) continue;
 
                 string label = $"Trigger [{distance:F1}m]";
-                VisualUtil.DrawString(screenPos, label, TriggerColor, true, true);
+                DrawStyledLabel(screenPos, label, TriggerColor.GetColor());
             }
         }
 
@@ -328,11 +480,12 @@ namespace ContentWarning
             foreach (ItemInstance item in ESPCache.Items)
             {
                 if (item == null) continue;
+                if (IsSpecialItem(item)) continue;
                 if (!TryProjectToScreen(item.transform.position, out Vector2 screenPos, out float distance)) continue;
 
                 string itemName = CleanName(item.name);
                 string label = $"{itemName} [{distance:F1}m]";
-                VisualUtil.DrawString(screenPos, label, ItemColor, true, true);
+                DrawStyledLabel(screenPos, label, ItemColor.GetColor());
             }
 
             DrawTypedGroup(flashlights, "Flashlight", FlashlightColor);
@@ -340,6 +493,28 @@ namespace ContentWarning
             DrawTypedGroup(shockSticks, "Shock Stick", ShockStickColor);
             DrawTypedGroup(videoCameras, "Video Camera", VideoCameraColor);
             DrawTypedGroup(rescueHooks, "Rescue Hook", RescueHookColor);
+        }
+
+        private static bool IsSpecialItem(ItemInstance item)
+        {
+            if (item == null) return false;
+
+            GameObject obj = item.gameObject;
+
+            if (obj.GetComponent<Flashlight>() != null) return true;
+            if (obj.GetComponent<Defib>() != null) return true;
+            if (obj.GetComponent<ShockStick>() != null) return true;
+            if (obj.GetComponent<VideoCamera>() != null) return true;
+            if (obj.GetComponent<RescueHook>() != null) return true;
+
+            string name = item.name.ToLower();
+            if (name.Contains("flashlight")) return true;
+            if (name.Contains("defib")) return true;
+            if (name.Contains("shock")) return true;
+            if (name.Contains("video") || name.Contains("camera")) return true;
+            if (name.Contains("rescue") || name.Contains("hook")) return true;
+
+            return false;
         }
 
         private static void DrawTypedGroup<T>(T[] objects, string label, RGBAColor color) where T : MonoBehaviour
@@ -351,60 +526,42 @@ namespace ContentWarning
                 if (obj == null) continue;
                 if (!TryProjectToScreen(obj.transform.position, out Vector2 screenPos, out float distance)) continue;
 
-                VisualUtil.DrawString(screenPos, $"{label} [{distance:F1}m]", color, true, true);
+                string fullLabel = $"{label} [{distance:F1}m]";
+                DrawStyledLabel(screenPos, fullLabel, color.GetColor());
             }
         }
 
         // ==========================================
         // ===== РИСОВАНИЕ =====
         // ==========================================
-        private static void DrawRect(Rect rect, Color color)
-        {
-            Color oldColor = GUI.color;
-            GUI.color = color;
-            GUI.DrawTexture(rect, whiteTexture);
-            GUI.color = oldColor;
-        }
-
-        private static void DrawLine(Vector2 from, Vector2 to, Color color, float thickness = 1f)
-        {
-            Color oldColor = GUI.color;
-            GUI.color = color;
-
-            Vector2 dir = (to - from).normalized;
-            float length = Vector2.Distance(from, to);
-            float angle = Mathf.Atan2(to.y - from.y, to.x - from.x) * Mathf.Rad2Deg;
-
-            Matrix4x4 oldMatrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(angle, from);
-            GUI.DrawTexture(new Rect(from.x, from.y, length, thickness), whiteTexture);
-            GUI.matrix = oldMatrix;
-
-            GUI.color = oldColor;
-        }
-
         private static void DrawBox(Rect rect, Color color, float thickness = 1.5f)
         {
-            DrawRect(new Rect(rect.x, rect.y, rect.width, thickness), color);
-            DrawRect(new Rect(rect.x, rect.y + rect.height - thickness, rect.width, thickness), color);
-            DrawRect(new Rect(rect.x, rect.y, thickness, rect.height), color);
-            DrawRect(new Rect(rect.x + rect.width - thickness, rect.y, thickness, rect.height), color);
+            Color oldColor = GUI.color;
+            GUI.color = color;
+
+            GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width, thickness), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x, rect.y + rect.height - thickness, rect.width, thickness), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x, rect.y, thickness, rect.height), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x + rect.width - thickness, rect.y, thickness, rect.height), ESPStyle.GetBackgroundTexture());
+
+            GUI.color = oldColor;
         }
 
         private static void DrawCornerBox(Rect rect, Color color, float thickness = 2f, float length = 10f)
         {
-            // Верхний левый
-            DrawRect(new Rect(rect.x, rect.y, length, thickness), color);
-            DrawRect(new Rect(rect.x, rect.y, thickness, length), color);
-            // Верхний правый
-            DrawRect(new Rect(rect.x + rect.width - length, rect.y, length, thickness), color);
-            DrawRect(new Rect(rect.x + rect.width - thickness, rect.y, thickness, length), color);
-            // Нижний левый
-            DrawRect(new Rect(rect.x, rect.y + rect.height - thickness, length, thickness), color);
-            DrawRect(new Rect(rect.x, rect.y + rect.height - length, thickness, length), color);
-            // Нижний правый
-            DrawRect(new Rect(rect.x + rect.width - length, rect.y + rect.height - thickness, length, thickness), color);
-            DrawRect(new Rect(rect.x + rect.width - thickness, rect.y + rect.height - length, thickness, length), color);
+            Color oldColor = GUI.color;
+            GUI.color = color;
+
+            GUI.DrawTexture(new Rect(rect.x, rect.y, length, thickness), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x, rect.y, thickness, length), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x + rect.width - length, rect.y, length, thickness), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x + rect.width - thickness, rect.y, thickness, length), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x, rect.y + rect.height - thickness, length, thickness), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x, rect.y + rect.height - length, thickness, length), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x + rect.width - length, rect.y + rect.height - thickness, length, thickness), ESPStyle.GetBackgroundTexture());
+            GUI.DrawTexture(new Rect(rect.x + rect.width - thickness, rect.y + rect.height - length, thickness, length), ESPStyle.GetBackgroundTexture());
+
+            GUI.color = oldColor;
         }
 
         private static void DrawTracer(Vector3 worldPos, Color color, float thickness = 1f)
@@ -415,35 +572,28 @@ namespace ContentWarning
             Vector2 screenCenter = new Vector2(Screen.width / 2f, Screen.height / 2f);
             Vector2 targetPos = new Vector2(screenPos.x, Screen.height - screenPos.y);
 
-            DrawLine(screenCenter, targetPos, color, thickness);
-        }
-
-        private static void DrawString(Vector2 position, string label, Color color, bool centered = true)
-        {
             Color oldColor = GUI.color;
             GUI.color = color;
 
-            GUIContent content = new GUIContent(label);
-            Vector2 size = GUI.skin.label.CalcSize(content);
-            Vector2 upperLeft = centered ? position - size / 2f : position;
-            GUI.Label(new Rect(upperLeft, size), content);
+            float length = Vector2.Distance(screenCenter, targetPos);
+            float angle = Mathf.Atan2(targetPos.y - screenCenter.y, targetPos.x - screenCenter.x) * Mathf.Rad2Deg;
+
+            Matrix4x4 oldMatrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(angle, screenCenter);
+            GUI.DrawTexture(new Rect(screenCenter.x, screenCenter.y, length, thickness), ESPStyle.GetBackgroundTexture());
+            GUI.matrix = oldMatrix;
 
             GUI.color = oldColor;
+        }
+
+        private static void DrawStyledLabel(Vector2 screenPos, string text, Color color)
+        {
+            ESPStyle.DrawStyled(screenPos, text, color);
         }
 
         // ==========================================
         // ===== SKELETON =====
         // ==========================================
-        private static Transform FindBone(Transform root, string boneName)
-        {
-            foreach (Transform child in root.GetComponentsInChildren<Transform>())
-            {
-                if (child.name.ToLower().Contains(boneName.ToLower()))
-                    return child;
-            }
-            return null;
-        }
-
         private static Vector2 WorldToScreen(Vector3 worldPos)
         {
             Vector3 screen = cachedCamera.WorldToScreenPoint(worldPos);
@@ -454,38 +604,29 @@ namespace ContentWarning
         {
             if (player == null) return;
 
-            // Получаем Animator
             Animator animator = player.GetComponent<Animator>();
             if (animator == null) return;
 
-            // === ПОЛУЧАЕМ КОСТИ ЧЕРЕЗ HumanBodyBones ===
             Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
             Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
             Transform upperChest = animator.GetBoneTransform(HumanBodyBones.UpperChest);
-            Transform neck = animator.GetBoneTransform(HumanBodyBones.Neck);
             Transform spine = animator.GetBoneTransform(HumanBodyBones.Spine);
             Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
 
             Transform leftUpperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
-            Transform leftLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             Transform leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
             Transform leftShoulder = animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
 
             Transform rightUpperArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
-            Transform rightLowerArm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
             Transform rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
             Transform rightShoulder = animator.GetBoneTransform(HumanBodyBones.RightShoulder);
 
             Transform leftUpperLeg = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
-            Transform leftLowerLeg = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
             Transform leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
 
             Transform rightUpperLeg = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
-            Transform rightLowerLeg = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
             Transform rightFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
 
-            // === КОНВЕРТИРУЕМ В ЭКРАННЫЕ КООРДИНАТЫ ===
-            // Если какая-то кость отсутствует - используем fallback позиции
             Vector3 rootPos = player.transform.position;
 
             Vector2 headPos = WorldToScreen(head != null ? head.position : rootPos + Vector3.up * 2.2f);
@@ -493,7 +634,6 @@ namespace ContentWarning
             Vector2 spinePos = WorldToScreen(spine != null ? spine.position : rootPos + Vector3.up * 1.0f);
             Vector2 hipsPos = WorldToScreen(hips != null ? hips.position : rootPos + Vector3.up * 0.5f);
 
-            // Руки (используем плечо или верхнюю часть руки)
             Transform leftArmStart = leftShoulder != null ? leftShoulder : leftUpperArm;
             Transform rightArmStart = rightShoulder != null ? rightShoulder : rightUpperArm;
 
@@ -503,38 +643,47 @@ namespace ContentWarning
             Vector2 rightArmPos = WorldToScreen(rightUpperArm != null ? rightUpperArm.position : rootPos + Vector3.right * 0.5f + Vector3.up * 1.5f);
             Vector2 rightHandPos = WorldToScreen(rightHand != null ? rightHand.position : rootPos + Vector3.right * 0.8f + Vector3.up * 1.2f);
 
-            // Ноги
             Vector2 leftLegPos = WorldToScreen(leftUpperLeg != null ? leftUpperLeg.position : rootPos + Vector3.left * 0.3f + Vector3.up * 0.5f);
             Vector2 leftFootPos = WorldToScreen(leftFoot != null ? leftFoot.position : rootPos + Vector3.left * 0.3f);
 
             Vector2 rightLegPos = WorldToScreen(rightUpperLeg != null ? rightUpperLeg.position : rootPos + Vector3.right * 0.3f + Vector3.up * 0.5f);
             Vector2 rightFootPos = WorldToScreen(rightFoot != null ? rightFoot.position : rootPos + Vector3.right * 0.3f);
 
-            // === РИСУЕМ ЛИНИИ ===
             float thickness = 1.5f;
 
-            // Позвоночник
             DrawLine(hipsPos, spinePos, color, thickness);
             DrawLine(spinePos, chestPos, color, thickness);
             DrawLine(chestPos, headPos, color, thickness);
 
-            // Левая рука
             if (leftArmStart != null)
                 DrawLine(WorldToScreen(leftArmStart.position), leftArmPos, color, thickness);
             DrawLine(leftArmPos, leftHandPos, color, thickness);
 
-            // Правая рука
             if (rightArmStart != null)
                 DrawLine(WorldToScreen(rightArmStart.position), rightArmPos, color, thickness);
             DrawLine(rightArmPos, rightHandPos, color, thickness);
 
-            // Левая нога
             DrawLine(hipsPos, leftLegPos, color, thickness);
             DrawLine(leftLegPos, leftFootPos, color, thickness);
 
-            // Правая нога
             DrawLine(hipsPos, rightLegPos, color, thickness);
             DrawLine(rightLegPos, rightFootPos, color, thickness);
+        }
+
+        private static void DrawLine(Vector2 from, Vector2 to, Color color, float thickness = 1f)
+        {
+            Color oldColor = GUI.color;
+            GUI.color = color;
+
+            float length = Vector2.Distance(from, to);
+            float angle = Mathf.Atan2(to.y - from.y, to.x - from.x) * Mathf.Rad2Deg;
+
+            Matrix4x4 oldMatrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(angle, from);
+            GUI.DrawTexture(new Rect(from.x, from.y, length, thickness), ESPStyle.GetBackgroundTexture());
+            GUI.matrix = oldMatrix;
+
+            GUI.color = oldColor;
         }
 
         // ==========================================
@@ -609,77 +758,6 @@ namespace ContentWarning
             return name;
         }
 
-        private static string GetMonsterDisplayName(Bot monster)
-        {
-            if (monster == null) return "Unknown";
-            return GetMonsterTypeName(monster);
-        }
-
-        private static string GetMonsterTypeName(Bot monster)
-        {
-            if (monster == null) return "Unknown";
-
-            try
-            {
-                MonsterSyncer syncer = monster.GetComponent<MonsterSyncer>();
-                if (syncer != null)
-                {
-                    FieldInfo playerField = typeof(MonsterSyncer).GetField("player",
-                        BindingFlags.NonPublic | BindingFlags.Instance);
-
-                    if (playerField != null)
-                    {
-                        Player player = playerField.GetValue(syncer) as Player;
-                        if (player != null)
-                        {
-                            string playerName = GetPlayerNameFromMonster(player);
-                            if (!string.IsNullOrEmpty(playerName) && playerName != "Player")
-                                return playerName;
-                        }
-                    }
-                }
-
-                Player monsterPlayer = monster.GetComponent<Player>();
-                if (monsterPlayer != null)
-                {
-                    string playerName = GetPlayerNameFromMonster(monsterPlayer);
-                    if (!string.IsNullOrEmpty(playerName) && playerName != "Player")
-                        return playerName;
-                }
-
-                string rawName = monster.name;
-                if (rawName.Contains("(Clone)"))
-                    rawName = rawName.Replace("(Clone)", "").Trim();
-
-                foreach (string knownName in monsterList)
-                {
-                    if (string.Equals(rawName, knownName, StringComparison.OrdinalIgnoreCase))
-                        return knownName;
-                }
-
-                Transform parent = monster.transform.parent;
-                while (parent != null)
-                {
-                    string parentName = parent.name;
-                    if (parentName.Contains("(Clone)"))
-                        parentName = parentName.Replace("(Clone)", "").Trim();
-
-                    foreach (string knownName in monsterList)
-                    {
-                        if (string.Equals(parentName, knownName, StringComparison.OrdinalIgnoreCase))
-                            return knownName;
-                    }
-                    parent = parent.parent;
-                }
-
-                return rawName;
-            }
-            catch
-            {
-                return monster.name ?? "Unknown";
-            }
-        }
-
         private static string GetPlayerNameFromMonster(Player player)
         {
             if (player == null) return null;
@@ -711,16 +789,6 @@ namespace ContentWarning
             {
                 return null;
             }
-        }
-
-        private static int GetMonsterIndex(string monsterName)
-        {
-            for (int i = 0; i < monsterList.Length; i++)
-            {
-                if (string.Equals(monsterList[i], monsterName, StringComparison.OrdinalIgnoreCase))
-                    return i;
-            }
-            return int.MaxValue;
         }
 
         // ==========================================
@@ -835,6 +903,10 @@ namespace ContentWarning
             {
                 return bot.transform.position;
             }
+        }
+        public static void SetTextSize(int size)
+        {
+            // Если не используется - просто заглушка
         }
 
         // ==========================================
