@@ -62,6 +62,7 @@ namespace Insightware
                     ClearHighlight();
                     currentTarget = null;
                     ReleaseGrab();
+                    HideIndicator();
                 }
             }
         }
@@ -90,6 +91,12 @@ namespace Insightware
         private static Vector3 grabOffset;
         private static bool isGrabbingCharacter = false;
 
+        // ---- INDICATOR ----
+        private static GameObject indicatorCube = null;
+        private static Material indicatorMaterial = null;
+        private static GameObject fixedTarget = null; // Зафиксированная цель для квадратика
+        private static Vector3 fixedPoint; // Зафиксированная точка
+
         public static bool IsEnabled
         {
             get { return isEnabled; }
@@ -104,11 +111,16 @@ namespace Insightware
 
                     Cursor.lockState = CursorLockMode.None;
                     Cursor.visible = true;
+
+                    CreateIndicator();
                 }
                 else
                 {
                     ClearHighlight();
                     ReleaseGrab();
+                    HideIndicator();
+                    DestroyIndicator();
+                    fixedTarget = null;
 
                     Cursor.lockState = savedLockState;
                     Cursor.visible = savedCursorVisible;
@@ -136,7 +148,6 @@ namespace Insightware
                 cachedCamera = Camera.main;
                 if (cachedCamera == null)
                 {
-                    // Fallback: ищем любую камеру с тегом MainCamera
                     Camera[] cameras = UnityEngine.Object.FindObjectsOfType<Camera>();
                     foreach (Camera cam in cameras)
                     {
@@ -205,11 +216,136 @@ namespace Insightware
             {
                 case RayToolMode.Duplicate: return new Color(0f, 1f, 0f, 0.35f);
                 case RayToolMode.Delete: return new Color(1f, 0f, 0f, 0.35f);
-                case RayToolMode.Kill: return new Color(0.6f, 0f, 0f, 0.45f);
+                case RayToolMode.Kill: return new Color(1f, 0f, 0f, 0.45f);
                 case RayToolMode.Freeze: return new Color(0.3f, 0.9f, 1f, 0.35f);
                 case RayToolMode.Inspect: return new Color(1f, 1f, 1f, 0.3f);
                 case RayToolMode.Grab: return new Color(1f, 0f, 1f, 0.35f);
+                case RayToolMode.Teleport: return new Color(1f, 1f, 0f, 0.4f);
+                case RayToolMode.Spawn: return new Color(1f, 0.5f, 0f, 0.4f);
                 default: return new Color(0f, 1f, 0f, 0.35f);
+            }
+        }
+
+        // ==================== INDICATOR ====================
+
+        private static void CreateIndicator()
+        {
+            if (indicatorCube != null) return;
+
+            try
+            {
+                indicatorCube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                indicatorCube.name = "RaycastIndicator";
+
+                UnityEngine.Object.Destroy(indicatorCube.GetComponent<Collider>());
+
+                Shader shader = Shader.Find("Sprites/Default");
+                if (shader == null) shader = Shader.Find("Legacy Shaders/Transparent/Diffuse");
+                if (shader == null) shader = Shader.Find("Standard");
+
+                indicatorMaterial = new Material(shader);
+                indicatorMaterial.color = new Color(1f, 0f, 0f, 0.7f);
+
+                if (shader != null && shader.name == "Standard")
+                {
+                    indicatorMaterial.SetFloat("_Mode", 2);
+                    indicatorMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    indicatorMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    indicatorMaterial.SetInt("_ZWrite", 0);
+                    indicatorMaterial.DisableKeyword("_ALPHATEST_ON");
+                    indicatorMaterial.EnableKeyword("_ALPHABLEND_ON");
+                    indicatorMaterial.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                }
+
+                Renderer renderer = indicatorCube.GetComponent<Renderer>();
+                if (renderer != null)
+                {
+                    renderer.material = indicatorMaterial;
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                }
+
+                indicatorCube.SetActive(false);
+
+                MainController.logger.LogInfo("🎯 Индикатор создан");
+            }
+            catch (Exception ex)
+            {
+                MainController.logger.LogError($"❌ Ошибка создания индикатора: {ex.Message}");
+            }
+        }
+
+        private static void UpdateIndicator(Vector3 position, float size = 0.12f)
+        {
+            if (indicatorCube == null)
+            {
+                CreateIndicator();
+                if (indicatorCube == null) return;
+            }
+
+            indicatorCube.transform.position = position;
+            indicatorCube.transform.localScale = Vector3.one * size;
+            indicatorCube.SetActive(true);
+
+            if (indicatorMaterial != null)
+            {
+                Color color = GetHighlightColorForMode(mode);
+                color.a = 0.7f;
+                indicatorMaterial.color = color;
+            }
+        }
+
+        private static void UpdateIndicatorOnTarget(GameObject target)
+        {
+            if (target == null)
+            {
+                HideIndicator();
+                return;
+            }
+
+            try
+            {
+                // Получаем центр объекта
+                Renderer renderer = target.GetComponentInChildren<Renderer>();
+                Vector3 center;
+
+                if (renderer != null)
+                {
+                    center = renderer.bounds.center;
+                }
+                else
+                {
+                    center = target.transform.position + Vector3.up * 0.5f;
+                }
+
+                UpdateIndicator(center, 0.15f);
+            }
+            catch
+            {
+                UpdateIndicator(target.transform.position + Vector3.up * 0.5f, 0.15f);
+            }
+        }
+
+        private static void HideIndicator()
+        {
+            if (indicatorCube != null)
+            {
+                indicatorCube.SetActive(false);
+            }
+            fixedTarget = null;
+        }
+
+        private static void DestroyIndicator()
+        {
+            if (indicatorCube != null)
+            {
+                UnityEngine.Object.Destroy(indicatorCube);
+                indicatorCube = null;
+            }
+            if (indicatorMaterial != null)
+            {
+                UnityEngine.Object.Destroy(indicatorMaterial);
+                indicatorMaterial = null;
             }
         }
 
@@ -236,6 +372,12 @@ namespace Insightware
                 else if (Input.GetMouseButtonDown(0))
                 {
                     HandleClick();
+                }
+
+                // Если есть зафиксированная цель - обновляем позицию индикатора
+                if (fixedTarget != null && fixedTarget.activeInHierarchy)
+                {
+                    UpdateIndicatorOnTarget(fixedTarget);
                 }
             }
             catch (Exception ex)
@@ -288,15 +430,15 @@ namespace Insightware
                     lastHitValid = true;
                     lastHitPoint = hit.point;
 
-                    if (debugLogging && Time.frameCount % 30 == 0)
-                    {
-                        MainController.logger.LogInfo($"🎯 Raycast попал в: {hit.collider.gameObject.name} (режим: {mode})");
-                    }
-
+                    // Определяем цель в зависимости от режима
                     switch (mode)
                     {
-                        case RayToolMode.Inspect:
-                            newTarget = hit.collider.gameObject;
+                        case RayToolMode.Duplicate:
+                            newTarget = ResolveItemObject(hit.collider.gameObject);
+                            break;
+
+                        case RayToolMode.Delete:
+                            newTarget = ResolveItemObject(hit.collider.gameObject);
                             break;
 
                         case RayToolMode.Kill:
@@ -319,6 +461,10 @@ namespace Insightware
                             }
                             break;
 
+                        case RayToolMode.Inspect:
+                            newTarget = hit.collider.gameObject;
+                            break;
+
                         case RayToolMode.Teleport:
                         case RayToolMode.Spawn:
                             newTarget = null;
@@ -328,10 +474,34 @@ namespace Insightware
                             newTarget = ResolveItemObject(hit.collider.gameObject);
                             break;
                     }
+
+                    // Если цель найдена и это не Teleport/Spawn - фиксируем индикатор на ней
+                    if (newTarget != null && mode != RayToolMode.Teleport && mode != RayToolMode.Spawn)
+                    {
+                        fixedTarget = newTarget;
+                        UpdateIndicatorOnTarget(newTarget);
+                    }
+                    else if (mode == RayToolMode.Teleport || mode == RayToolMode.Spawn)
+                    {
+                        // Для Teleport/Spawn показываем индикатор в точке
+                        fixedTarget = null;
+                        UpdateIndicator(hit.point, 0.1f);
+                    }
+
+                    if (debugLogging && Time.frameCount % 30 == 0)
+                    {
+                        MainController.logger.LogInfo($"🎯 Raycast попал в: {hit.collider.gameObject.name} (режим: {mode})");
+                    }
                 }
-                else if (debugLogging && Time.frameCount % 60 == 0)
+                else
                 {
-                    MainController.logger.LogInfo("🎯 Raycast ни во что не попал");
+                    // Если луч никуда не попал - скрываем индикатор
+                    HideIndicator();
+
+                    if (debugLogging && Time.frameCount % 60 == 0)
+                    {
+                        MainController.logger.LogInfo("🎯 Raycast ни во что не попал");
+                    }
                 }
             }
 
@@ -369,11 +539,6 @@ namespace Insightware
                 return root;
             }
 
-            if (debugLogging && Time.frameCount % 30 == 0)
-            {
-                MainController.logger.LogInfo($"🎯 Объект '{hitObject.name}' не распознан как предмет");
-            }
-
             return null;
         }
 
@@ -385,11 +550,6 @@ namespace Insightware
             if (player != null)
             {
                 return player.gameObject;
-            }
-
-            if (debugLogging && Time.frameCount % 30 == 0)
-            {
-                MainController.logger.LogInfo($"🎯 На объекте '{hitObject.name}' нет компонента Player");
             }
 
             return null;
@@ -413,23 +573,6 @@ namespace Insightware
 
             Pickup childPickup = obj.GetComponentInChildren<Pickup>();
             if (childPickup != null) return true;
-
-            string nameLower = obj.name.ToLower();
-            string[] itemKeywords = new string[]
-            {
-                "flashlight", "defib", "shock", "hook", "flare", "camera",
-                "battery", "pickup", "item", "tool", "weapon", "gun",
-                "bomb", "knife", "coin", "money", "apple", "bone",
-                "skull", "radio", "walkie", "disc", "mic", "container",
-                "light", "torch", "lantern", "helmet", "hat", "stick",
-                "bottle", "can", "box", "bag", "backpack"
-            };
-
-            foreach (string keyword in itemKeywords)
-            {
-                if (nameLower.Contains(keyword))
-                    return true;
-            }
 
             return false;
         }
@@ -591,10 +734,6 @@ namespace Insightware
                     else
                     {
                         UnityEngine.Object.Destroy(pv.gameObject);
-                        if (debugLogging)
-                        {
-                            MainController.logger.LogInfo("⚠️ Объект удалён только локально (не ваш PhotonView, вы не мастер комнаты)");
-                        }
                     }
                 }
                 else
@@ -604,6 +743,7 @@ namespace Insightware
 
                 ClearHighlight();
                 currentTarget = null;
+                HideIndicator();
 
                 MainController.logger.LogInfo($"🗑️ Удалён объект: {name}");
                 Notification.Info("Delete", $"🗑️ Deleted: {name}", NotificationDuration.med);
@@ -838,7 +978,7 @@ namespace Insightware
             return null;
         }
 
-        // ==================== GRAB (обновлён) ====================
+        // ==================== GRAB ====================
 
         private static void HandleGrabInput()
         {
@@ -986,6 +1126,9 @@ namespace Insightware
         {
             ClearHighlight();
             ReleaseGrab();
+            HideIndicator();
+            DestroyIndicator();
+            fixedTarget = null;
 
             foreach (var kvp in frozenObjects)
             {

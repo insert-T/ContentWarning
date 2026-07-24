@@ -132,6 +132,7 @@
     <Compile Include="ESPstyle.cs" />
     <Compile Include="GameObjectManager.cs" />
     <Compile Include="InsightwareMods.cs" />
+    <Compile Include="JoinRandomLobby.cs" />
     <Compile Include="KBInput.cs" />
     <Compile Include="LobbyController.cs" />
     <Compile Include="MainController.cs" />
@@ -139,6 +140,7 @@
     <Compile Include="NameSpoofer.cs" />
     <Compile Include="NoClipController.cs" />
     <Compile Include="Notification.cs" />
+    <Compile Include="PlayersInfo.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="RainbowFace.cs" />
     <Compile Include="ReflectionUtil.cs" />

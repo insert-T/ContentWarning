@@ -2,6 +2,7 @@
 using Content.Manager;
 using DefaultNamespace;
 using ExitGames.Client.Photon;
+using HarmonyLib;
 using Insightware;
 using Photon.Pun;
 using Photon.Realtime;
@@ -25,7 +26,7 @@ namespace ContentWarning
         public Rect EspMenuRect = new Rect(605, 200, 250, 250);
 
         public bool ShowGameMenu;
-        public Rect GameMenuRect = new Rect(400, 200, 350, 600);
+        public Rect GameMenuRect = new Rect(400, 200, 350, 335);
 
         public bool ShowSelfMenu;
         public Rect SelfMenuRect = new Rect(810, 200, 250, 350);
@@ -34,10 +35,10 @@ namespace ContentWarning
         public Rect PlayersMenuRect = new Rect(1015, 200, 350, 400);
 
         public bool ShowSpawnMenu;
-        public Rect SpawnMenuRect = new Rect(1220, 200, 200, 150);
+        public Rect SpawnMenuRect = new Rect(1220, 200, 420, 480);
 
         public bool ShowRoomMenu;
-        public Rect RoomMenuRect = new Rect(1020, 200, 750, 640);
+        public Rect RoomMenuRect = new Rect(1020, 200, 700, 520);
 
         private bool showSceneInfo = true;
         private Rect sceneInfoRect = new Rect(10, 10, 260, 200);
@@ -101,6 +102,7 @@ namespace ContentWarning
         private string[] levelNames = new string[] { "🏭 Factory", "⛏️ Mines", "⚓ Harbour" };
         private string[] levelSceneNames = new string[] { "FactoryScene", "MinesScene", "HarbourScene" };
 
+        public bool noDeathPenalty = false;
         public bool infHealth = false;
         public bool infStamina = false;
         public bool infOxy = false;
@@ -154,7 +156,7 @@ namespace ContentWarning
 
         public bool rayDuplicateEnabled = false;
         public bool ShowRaycastMenu;
-        public Rect RaycastMenuRect = new Rect(605, 460, 300, 500);
+        public Rect RaycastMenuRect = new Rect(605, 460, 300, 330);
         private bool savedRaycastState;
         private int selectedRaySpawnItemIndex = 0;
         private Vector2 raySpawnScrollPos = Vector2.zero;
@@ -373,6 +375,10 @@ namespace ContentWarning
             {
                 CrashMenuRect = GUILayout.Window(12, CrashMenuRect, CrashWindow, " Crash Lobby | Insightware", UITheme.Window());
             }
+            if (showFullPlayerInfo)
+            {
+                fullPlayerInfoRect = GUILayout.Window(20, fullPlayerInfoRect, FullPlayerInfoWindow, $"{currentFullPlayerName}", UITheme.Window());
+            }
             if (espPlayers || espMonsters || espItems || espTriggers || espAggro)
             {
                 ESPRenderer.Render(espPlayers, espMonsters, espItems, espTriggers, espAggro);
@@ -451,6 +457,30 @@ namespace ContentWarning
 
             GUI.DragWindow();
         }
+
+        private void Start()
+        {
+            // ... твой существующий код в Start() ...
+
+            // ===== НОВОЕ: Подписка на Photon события =====
+            if (PhotonNetwork.NetworkingClient != null)
+            {
+                PhotonNetwork.NetworkingClient.EventReceived += OnPhotonEvent;
+                PhotonNetwork.NetworkingClient.EventReceived += OnPhotonEventRoom;
+                logger.LogInfo("📡 Подписка на Photon события активирована");
+                Notification.Success("Photon", "Sub. active" );
+            }
+        }
+
+        private void OnDestroy()
+        {
+            // Отписываемся от Photon событий
+            if (PhotonNetwork.NetworkingClient != null)
+            {
+                PhotonNetwork.NetworkingClient.EventReceived -= OnPhotonEvent;
+            }
+        }
+
 
         private void CrashWindow(int windowID)
         {
@@ -1053,10 +1083,6 @@ namespace ContentWarning
 
             bool newBattery = UITheme.DrawToggleButton("Infinite Battery", infBattery, 30f);
             if (newBattery != infBattery) infBattery = newBattery;
-
-            UITheme.Divider(10f);
-
-            UITheme.SectionLabel("NoClip");
 
             bool newNoClip = UITheme.DrawToggleButton("NoClip", noClipEnabled, 35f);
             if (newNoClip != noClipEnabled)
@@ -1769,6 +1795,12 @@ namespace ContentWarning
                     logger.LogInfo("Slow Monsters: ON");
                 }
             }
+            bool newNoMonsterDamage = UITheme.DrawToggleButton("🛡️ No Monster Damage", infHealth, 30f);
+            if (newNoMonsterDamage != infHealth)
+            {
+                infHealth = newNoMonsterDamage;
+                logger.LogInfo($"No Monster Damage: {(infHealth ? "ON" : "OFF")}");
+            }
             GUI.color = Color.white;
             GUILayout.EndHorizontal();
 
@@ -1911,15 +1943,6 @@ namespace ContentWarning
             GUI.color = Color.white;
             GUILayout.EndHorizontal();
 
-            UITheme.Divider(10f);
-
-            UITheme.SectionLabel("Items Control");
-
-            GUI.color = new Color(1f, 0.6f, 0f);
-            if (UITheme.DrawButton("🗑️ Destroy All Items", 35f))
-            {
-                DestroyAllItems();
-            }
             GUI.color = Color.white;
 
             GUI.DragWindow();
@@ -2002,40 +2025,40 @@ namespace ContentWarning
         private bool sleepLoopEnabled = false;
         private Player selectedSleepTarget = null;
         private Coroutine sleepLoopCoroutine;
+        // ============================================================
+        //  Поля класса — все уже должны быть у тебя (selectedPlayer, selectedPlayerName,
+        //  showNameInput, nameInputText, showNameInputAll, nameInputAllText, playersScrollPos,
+        //  sleepLoopEnabled, selectedSleepTarget). Новых полей не требуется.
+        // ============================================================
+
+        // ============================================================
+        //  PlayersWindow — master-detail: список слева (фиксированная ширина/высота,
+        //  не "прыгает" при выборе игрока), панель действий справа (тоже фиксированная),
+        //  групповые действия закреплены внизу под обеими колонками.
+        // ============================================================
         private void PlayersWindow(int windowID)
         {
+            // Фиксируем размер окна
+            PlayersMenuRect.width = 700;
+            PlayersMenuRect.height = 560;
+
             Player[] currentPlayers = allPlayers?.Where(p => p != null && !p.ai).ToArray() ?? new Player[0];
             int playerCount = currentPlayers.Length;
 
-            float playerHeight = 35f;
-            float extraHeight = 0f;
-
-            if (selectedPlayer != null)
-            {
-                extraHeight = 160f;
-                if (showNameInput)
-                {
-                    extraHeight += 70f;
-                }
-            }
-
-            float listHeight = 40f + (playerCount * playerHeight) + extraHeight;
-            listHeight = Mathf.Clamp(listHeight, 80f, 480f);
-
-            float totalHeight = listHeight + 120f;
-            totalHeight = Mathf.Clamp(totalHeight, 300f, 600f);
-            PlayersMenuRect.height = totalHeight;
-
             GUILayout.Label($"Players in lobby: {playerCount}", UITheme.Header);
+            UITheme.Divider(4f);
 
-            playersScrollPos = GUILayout.BeginScrollView(playersScrollPos, GUILayout.Width(330), GUILayout.Height(listHeight));
+            GUILayout.BeginHorizontal();
+
+            // ===== ЛЕВАЯ КОЛОНКА: СПИСОК =====
+            GUILayout.BeginVertical(GUILayout.Width(300));
+            playersScrollPos = GUILayout.BeginScrollView(playersScrollPos, GUILayout.Width(300), GUILayout.Height(360));
 
             if (playerCount > 0)
             {
                 foreach (Player player in currentPlayers)
                 {
                     if (player == null) continue;
-                    if (player.ai) continue;
 
                     bool isLocal = player == Player.localPlayer;
                     bool isSelected = selectedPlayer == player;
@@ -2043,16 +2066,16 @@ namespace ContentWarning
                     bool isNameSpoofed = NameSpoofer.IsNameSpoofed(player);
                     string status = isLocal ? " (YOU)" : "";
 
-                    GUILayout.BeginHorizontal();
-
-                    GUI.backgroundColor = isSelected ? new Color(0.2f, 0.5f, 0.2f) : Color.gray;
+                    float health = player.data?.health ?? 0;
+                    bool isDead = player.data?.dead ?? false;
+                    string hpIcon = isDead ? "💀" : (health > 50 ? "💚" : (health > 25 ? "💛" : "❤️"));
 
                     string displayName = isNameSpoofed ? $"✏️ {playerName}" : playerName;
-                    string buttonText = $"{displayName}{status}";
+                    string rowLabel = $"{hpIcon} {displayName}{status}  ·  HP {health:F0}";
 
-                    if (UITheme.DrawButton(buttonText, 30f))
+                    if (UITheme.DrawSidebarTab(rowLabel, isSelected, 34f))
                     {
-                        if (selectedPlayer == player)
+                        if (isSelected)
                         {
                             selectedPlayer = null;
                             showNameInput = false;
@@ -2067,195 +2090,6 @@ namespace ContentWarning
                             logger.LogInfo($"Selected: {playerName}");
                         }
                     }
-
-                    GUI.backgroundColor = Color.gray;
-
-                    float health = player.data?.health ?? 0;
-                    bool isDead = player.data?.dead ?? false;
-
-                    Color healthColor = isDead ? Color.red : (health > 50 ? Color.green : (health > 25 ? Color.yellow : Color.red));
-                    GUI.color = healthColor;
-                    GUILayout.Label($"HP: {health:F0}", GUILayout.Width(60));
-                    GUI.color = isDead ? Color.red : Color.green;
-                    GUILayout.Label(isDead ? "DEAD" : "ALIVE", GUILayout.Width(50));
-                    GUI.color = Color.white;
-
-                    GUILayout.EndHorizontal();
-
-                    if (isSelected)
-                    {
-                        GUILayout.BeginHorizontal();
-                        GUILayout.Space(20);
-
-                        if (UITheme.DrawButton("Heal", 25f))
-                        {
-                            HealPlayer(player);
-                        }
-
-                        if (UITheme.DrawButton("Damage", 25f))
-                        {
-                            DamagePlayer(player, 5f);
-                        }
-
-                        if (UITheme.DrawButton("Kill", 25f))
-                        {
-                            KillPlayer(player);
-                        }
-
-                        if (UITheme.DrawButton("Revive", 25f))
-                        {
-                            RevivePlayer(player);
-                        }
-
-                        GUILayout.EndHorizontal();
-
-                        GUILayout.BeginHorizontal();
-                        GUILayout.Space(20);
-
-                        if (UITheme.DrawButton("To Me", 25f))
-                        {
-                            TeleportToMe(player);
-                        }
-
-                        if (UITheme.DrawButton("To Him", 25f))
-                        {
-                            TeleportToHim(player);
-                        }
-
-                        if (UITheme.DrawButton("To Dome", 25f))
-                        {
-                            TeleportSelfToDome();
-                        }
-
-                        if (UITheme.DrawButton("Shock", 25f))
-                        {
-                            ShockPlayer(player);
-                        }
-
-                        GUI.color = new Color(1f, 0.8f, 0f);
-                        if (UITheme.DrawButton("+1000 MC", 25f))
-                        {
-                            AddMetaCoinsToPlayer(player, 1000);
-                        }
-                        GUI.color = Color.white;
-
-                        GUILayout.EndHorizontal();
-
-                        // --- ВСТАВЬТЕ ЭТОТ БЛОК ---
-                        GUILayout.BeginHorizontal();
-                        GUILayout.Space(20);
-
-                        bool isSleepLoopActive = sleepLoopEnabled && selectedSleepTarget == player;
-                        GUI.color = isSleepLoopActive ? Color.green : Color.gray;
-
-                        if (UITheme.DrawButton(isSleepLoopActive ? "🛏️ Sleep: ON" : "🛏️ Sleep: OFF", 25f))
-                        {
-                            ToggleSleepLoop(player);
-                        }
-
-                        GUI.color = Color.white;
-                        GUILayout.EndHorizontal();
-                        // --- КОНЕЦ БЛОКА ---
-
-                        GUILayout.BeginHorizontal();
-                        GUILayout.Space(20);
-
-                        bool isGodmode = IsGodmodeEnabled(player);
-
-                        if (isGodmode)
-                        {
-                            GUI.color = Color.green;
-                            if (UITheme.DrawButton("Godmode: ON", 25f))
-                            {
-                                ToggleGodmode(player);
-                            }
-                            GUI.color = Color.white;
-                        }
-                        else
-                        {
-                            GUI.color = Color.red;
-                            if (UITheme.DrawButton("Godmode: OFF", 25f))
-                            {
-                                ToggleGodmode(player);
-                            }
-                            GUI.color = Color.white;
-                        }
-
-                        GUILayout.EndHorizontal();
-
-                        GUILayout.BeginHorizontal();
-                        GUILayout.Space(20);
-
-                        if (UITheme.DrawButton("📝 Set Nickname", 25f))
-                        {
-                            showNameInput = !showNameInput;
-                            if (showNameInput)
-                            {
-                                nameInputText = NameSpoofer.GetDisplayName(player);
-                                logger.LogInfo($"Opened name input for {selectedPlayerName}");
-                            }
-                        }
-
-                        if (isNameSpoofed)
-                        {
-                            GUI.color = Color.yellow;
-                            if (UITheme.DrawButton("Reset Name", 25f))
-                            {
-                                NameSpoofer.ResetPlayerName(player);
-                                nameInputText = VisorController.GetPlayerName(player);
-                                selectedPlayerName = nameInputText;
-                                showNameInput = false;
-                                logger.LogInfo($"Reset name for {selectedPlayerName}");
-                            }
-                            GUI.color = Color.white;
-                        }
-
-                        GUILayout.EndHorizontal();
-
-                        if (showNameInput && selectedPlayer != null)
-                        {
-                            GUILayout.BeginHorizontal();
-                            GUILayout.Space(30);
-
-                            GUILayout.BeginVertical("box", GUILayout.Width(250));
-
-                            GUILayout.Label($"New nickname for {selectedPlayerName}:", UITheme.Label);
-
-                            GUILayout.BeginHorizontal();
-
-                            nameInputText = GUILayout.TextField(nameInputText, GUILayout.Height(30), GUILayout.Width(170));
-
-                            if (UITheme.DrawButton("Apply", 30f))
-                            {
-                                if (!string.IsNullOrEmpty(nameInputText))
-                                {
-                                    NameSpoofer.SetPlayerName(selectedPlayer, nameInputText);
-                                    selectedPlayerName = nameInputText;
-                                    showNameInput = false;
-                                    logger.LogInfo($"Changed name to '{nameInputText}' for {selectedPlayerName}");
-                                }
-                            }
-
-                            GUILayout.EndHorizontal();
-
-                            GUILayout.Space(5);
-
-                            GUILayout.BeginHorizontal();
-                            GUILayout.FlexibleSpace();
-                            if (UITheme.DrawButton("Close", 25f))
-                            {
-                                showNameInput = false;
-                            }
-                            GUILayout.FlexibleSpace();
-                            GUILayout.EndHorizontal();
-
-                            GUILayout.EndVertical();
-
-                            GUILayout.EndHorizontal();
-                        }
-
-                        GUILayout.Space(5);
-                    }
                 }
             }
             else
@@ -2264,49 +2098,167 @@ namespace ContentWarning
             }
 
             GUILayout.EndScrollView();
+            GUILayout.EndVertical();
 
-            UITheme.Divider(5f);
+            UITheme.Divider(1f);
+
+            // ===== ПРАВАЯ КОЛОНКА: ДЕЙСТВИЯ =====
+            GUILayout.BeginVertical(GUILayout.Width(370), GUILayout.Height(360));
+
+            if (selectedPlayer == null)
+            {
+                GUILayout.FlexibleSpace();
+                GUILayout.BeginHorizontal();
+                GUILayout.FlexibleSpace();
+                GUILayout.Label("Выбери игрока из списка слева", UITheme.Label);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+                GUILayout.FlexibleSpace();
+            }
+            else
+            {
+                DrawPlayerDetailPanel(selectedPlayer);
+            }
+
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal(); // Закрываем главный Horizontal
+
+            // ===== НИЖНИЙ БЛОК =====
+            UITheme.Divider(8f);
+            DrawBulkActionsFooter();
+
+            GUI.DragWindow();
+        }
+        // ============================================================
+        //  Панель действий одного выбранного игрока — фиксированного размера,
+        //  не влияет на высоту/положение списка слева.
+        // ============================================================
+        private void DrawPlayerDetailPanel(Player player)
+        {
+            string playerName = VisorController.GetPlayerName(player);
+            bool isNameSpoofed = NameSpoofer.IsNameSpoofed(player);
+            float health = player.data?.health ?? 0;
+            bool isDead = player.data?.dead ?? false;
+
+            GUILayout.Label(playerName, UITheme.Header);
+            GUILayout.Label($"HP: {health:F0}  ·  {(isDead ? "DEAD" : "ALIVE")}", UITheme.Label);
+            GUILayout.Space(6);
 
             GUILayout.BeginHorizontal();
-
-            if (UITheme.DrawButton("Heal All", 28f))
-            {
-                HealAllPlayers();
-            }
-
-            if (UITheme.DrawButton("Kill All", 28f))
-            {
-                KillAllPlayers();
-            }
-
-            if (UITheme.DrawButton("Revive All", 28f))
-            {
-                ReviveAllPlayers();
-            }
-
-            if (UITheme.DrawButton("To Dome All", 28f))
-            {
-                TeleportAllToDome();
-            }
-
-            GUI.color = new Color(0.5f, 0.5f, 1f);
-            if (UITheme.DrawButton("Sleep All", 28f))
-            {
-                ForceAllSleep();
-            }
-            GUI.color = Color.white;
-
+            if (UITheme.DrawButton("Heal", 25f)) HealPlayer(player);
+            if (UITheme.DrawButton("Damage", 25f)) DamagePlayer(player, 5f);
+            if (UITheme.DrawButton("Kill", 25f)) KillPlayer(player);
+            if (UITheme.DrawButton("Revive", 25f)) RevivePlayer(player);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("To Me", 25f)) TeleportToMe(player);
+            if (UITheme.DrawButton("To Him", 25f)) TeleportToHim(player);
+            if (UITheme.DrawButton("To Dome", 25f)) TeleportSelfToDome();
+            if (UITheme.DrawButton("Shock", 25f)) ShockPlayer(player);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
 
-            GUI.color = new Color(1f, 0.8f, 0f);
-            if (UITheme.DrawButton("Add MC All (2000)", 28f))
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("🎮 Steam Profile", 25f))
             {
-                AddMetaCoinsToAll(2000);
+                CopySteamProfileToClipboard(player);
             }
-            GUI.color = Color.white;
+            if (UITheme.DrawButton("🔗 Open Steam", 25f))
+            {
+                string url = GetPlayerSteamProfileUrl(player);
+                if (!string.IsNullOrEmpty(url))
+                {
+                    Application.OpenURL(url);
+                    logger.LogInfo($"🌐 Открыт профиль {playerName}: {url}");
+                }
+                else
+                {
+                    Notification.Info("❌", "Не удалось открыть профиль!", NotificationDuration.med);
+                }
+            }
+            GUILayout.EndHorizontal();
+            bool isSleepLoopActive = sleepLoopEnabled && selectedSleepTarget == player;
+            bool sleepClicked = UITheme.DrawToggleButton(
+                isSleepLoopActive ? "🛏️ Sleep: ON" : "🛏️ Sleep: OFF", isSleepLoopActive, 25f) != isSleepLoopActive;
+            if (sleepClicked) ToggleSleepLoop(player);
+            GUILayout.EndHorizontal();
 
+            bool isGodmode = IsGodmodeEnabled(player);
+            bool godmodeClicked = UITheme.DrawToggleButton(
+                isGodmode ? "Godmode: ON" : "Godmode: OFF", isGodmode, 25f) != isGodmode;
+            if (godmodeClicked) ToggleGodmode(player);
+
+            UITheme.Divider(6f);
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("📝 Set Nickname", 25f))
+            {
+                showNameInput = !showNameInput;
+                if (showNameInput)
+                {
+                    nameInputText = NameSpoofer.GetDisplayName(player);
+                    logger.LogInfo($"Opened name input for {selectedPlayerName}");
+                }
+            }
+            if (isNameSpoofed)
+            {
+                if (UITheme.DrawButton("Reset Name", 25f))
+                {
+                    NameSpoofer.ResetPlayerName(player);
+                    nameInputText = VisorController.GetPlayerName(player);
+                    selectedPlayerName = nameInputText;
+                    showNameInput = false;
+                    logger.LogInfo($"Reset name for {selectedPlayerName}");
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            if (showNameInput)
+            {
+                GUILayout.BeginVertical("box");
+                GUILayout.Label($"New nickname for {selectedPlayerName}:", UITheme.Label);
+
+                GUILayout.BeginHorizontal();
+                nameInputText = GUILayout.TextField(nameInputText, GUILayout.Height(28), GUILayout.Width(180));
+                if (UITheme.DrawButton("Apply", 28f))
+                {
+                    if (!string.IsNullOrEmpty(nameInputText))
+                    {
+                        NameSpoofer.SetPlayerName(selectedPlayer, nameInputText);
+                        selectedPlayerName = nameInputText;
+                        showNameInput = false;
+                        logger.LogInfo($"Changed name to '{nameInputText}' for {selectedPlayerName}");
+                    }
+                }
+                GUILayout.EndHorizontal();
+
+                if (UITheme.DrawButton("Close", 22f))
+                {
+                    showNameInput = false;
+                }
+                GUILayout.EndVertical();
+            }
+        }
+
+        // ============================================================
+        //  Закреплённый футер — действия, применяемые сразу ко всем игрокам.
+        //  Не зависит от selectedPlayer, всегда на одном и том же месте.
+        // ============================================================
+        private void DrawBulkActionsFooter()
+        {
+            UITheme.SectionLabel("ALL PLAYERS");
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("Heal All", 28f)) HealAllPlayers();
+            if (UITheme.DrawButton("Kill All", 28f)) KillAllPlayers();
+            if (UITheme.DrawButton("Revive All", 28f)) ReviveAllPlayers();
+            if (UITheme.DrawButton("To Dome All", 28f)) TeleportAllToDome();
+            if (UITheme.DrawButton("Sleep All", 28f)) ForceAllSleep();
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("Add MC All (2000)", 28f)) SendMetaCoinsToAll(2000);
             if (UITheme.DrawButton("📝 Set All Names", 28f))
             {
                 showNameInputAll = !showNameInputAll;
@@ -2316,28 +2268,21 @@ namespace ContentWarning
                     logger.LogInfo("Opened name input for ALL players");
                 }
             }
-
             if (UITheme.DrawButton("🔄 Reset All Names", 28f))
             {
                 NameSpoofer.ResetAllNames();
                 logger.LogInfo("Reset ALL names");
             }
-
             GUILayout.EndHorizontal();
 
             if (showNameInputAll)
             {
-                GUILayout.BeginHorizontal();
-                GUILayout.Space(30);
-
-                GUILayout.BeginVertical("box", GUILayout.Width(250));
-
+                GUILayout.BeginVertical("box");
                 GUILayout.Label("Set nickname for ALL players:", UITheme.Label);
+
                 GUILayout.BeginHorizontal();
-
-                nameInputAllText = GUILayout.TextField(nameInputAllText, GUILayout.Height(30), GUILayout.Width(170));
-
-                if (UITheme.DrawButton("Apply All", 30f))
+                nameInputAllText = GUILayout.TextField(nameInputAllText, GUILayout.Height(28), GUILayout.Width(180));
+                if (UITheme.DrawButton("Apply All", 28f))
                 {
                     if (!string.IsNullOrEmpty(nameInputAllText))
                     {
@@ -2346,210 +2291,356 @@ namespace ContentWarning
                         logger.LogInfo($"Applied name '{nameInputAllText}' to ALL players");
                     }
                 }
-
                 GUILayout.EndHorizontal();
-                GUILayout.Space(5);
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                if (UITheme.DrawButton("Close", 25f))
+
+                if (UITheme.DrawButton("Close", 22f))
                 {
                     showNameInputAll = false;
                 }
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
                 GUILayout.EndVertical();
-                GUILayout.EndHorizontal();
             }
-
-            GUI.DragWindow();
         }
 
+        // ============================================================
+        //  ВАЖНО ПРО ИКОНКИ (readme в коде)
+        // ============================================================
+        // Я не знаю точное имя класса/поля, где Content Warning хранит спрайты
+        // шляп и айтемов — в разных версиях игры это может быть что-то вроде
+        // ItemDatabase / HatData / ShopItem с полем icon (Sprite) или похожим.
+        //
+        // Ниже — рабочий каркас с кэшем и тремя стратегиями получения иконки:
+        //   1) Прямой публичный доступ (если знаешь точный класс/поле — впиши сюда)
+        //   2) Рефлексия по всем полям типа Sprite/Texture2D в объекте данных айтема/шляпы
+        //   3) Заглушка (серый квадрат), если ничего не нашли — чтобы UI не падал
+        //
+        // Чтобы подключить реальные иконки, нужно всего 2 вещи:
+        //   - как получить объект "данных" айтема/шляпы по имени (ItemDataByName, HatDataByName)
+        //   - как из этого объекта достать Sprite/Texture2D
+        // Если скинешь класс ItemData/HatData (или как они у тебя называются) —
+        // подставлю точный путь вместо рефлексии, будет быстрее и надёжнее.
+        // ============================================================
+        //  ИКОНКИ: кэш + получение Sprite/Texture2D из объектов игры
+        // ============================================================
+        // ============================================================
+        //  ИКОНКИ ЧЕРЕЗ РЕНДЕР 3D-МОДЕЛИ
+        //  У Hat (и, судя по всему, у префаба Item.itemObject) нет
+        //  готового Sprite/Texture2D для UI — это просто модели.
+        //  Поэтому иконка "фотографируется" отдельной скрытой камерой
+        //  один раз и кэшируется навсегда.
+        // ============================================================
+
+        // Слой, на который временно переносится модель для рендера иконки.
+        // 31 — последний юзер-слой, обычно свободен. Если в игре он занят
+        // (камера/что-то ещё уже его использует) — смени на другой номер
+        // (0-31), просто он не должен пересекаться с cullingMask других камер.
+
+        // ============================================================
+        //  ITEMS: у Item есть настоящее поле icon (Sprite) — берём
+        //  его напрямую, как это делает ShopInteractibleItem.Setup().
+        //  Никакой рефлексии и никакого рендера тут больше не нужно.
+        // ============================================================
+        // ============================================================
+        //  ITEMS: у Item есть настоящее поле icon (Sprite) — берём
+        //  его напрямую, как это делает ShopInteractibleItem.Setup().
+        //  Никакой рефлексии и никакого рендера тут больше не нужно.
+        // ============================================================
+        // ============================================================
+        //  ITEMS: иконка берётся напрямую из Item.icon (реальный спрайт
+        //  игры — как в ShopInteractibleItem.Setup()). Никакого рендера.
+        // ============================================================
+        private static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
+
+        private static Item FindItemByName(string itemName)
+        {
+            var database = ItemDatabase.Instance;
+            if (database == null) return null;
+
+            foreach (var item in database.Objects)
+            {
+                if (item == null) continue;
+                string name = item.name;
+                if (name.Contains("(Clone)")) name = name.Replace("(Clone)", "").Trim();
+                if (name == itemName) return item;
+            }
+            return null;
+        }
+
+        private static Texture2D GetItemIcon(string itemName)
+        {
+            string key = "item_" + itemName;
+            if (iconCache.TryGetValue(key, out var cached)) return cached;
+
+            Item item = FindItemByName(itemName);
+            Texture2D icon = (item != null && item.icon != null) ? item.icon.texture : null;
+            iconCache[key] = icon; // может остаться null — тайл без иконки просто не рисует image
+            return icon;
+        }
+
+        // ============================================================
+        //  ПРОЦЕДУРНЫЙ ФЛЭТ-ДИЗАЙН ПЛИТОК (в цветах темы Void Violet
+        //  из UITheme.cs) — вместо дефолтных серых кнопок Unity.
+        //  Скруглённый прямоугольник, тонкая рамка, отдельный "hover"-
+        //  вариант чуть светлее с акцентной рамкой.
+        // ============================================================
+        private static Texture2D tileNormalTex;
+        private static Texture2D tileHoverTex;
+        private static GUIStyle itemTileStyle;
+        private static GUIStyle hatTileStyle;
+
+        private static Texture2D MakeRoundedTex(int size, int radius, Color fillTop, Color fillBottom, Color border)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            var pixels = new Color[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                float t = (float)y / (size - 1);
+                Color fill = Color.Lerp(fillTop, fillBottom, t);
+
+                for (int x = 0; x < size; x++)
+                {
+                    int cx = Mathf.Min(x, size - 1 - x);
+                    int cy = Mathf.Min(y, size - 1 - y);
+                    float d;
+
+                    if (cx < radius && cy < radius)
+                    {
+                        float dx = radius - cx;
+                        float dy = radius - cy;
+                        d = radius - Mathf.Sqrt(dx * dx + dy * dy);
+                    }
+                    else d = Mathf.Min(cx, cy);
+
+                    if (d < -1f) { pixels[y * size + x] = new Color(0, 0, 0, 0); continue; }
+
+                    float alpha = Mathf.Clamp01(d + 1f);
+                    Color c = (d < 2f) ? border : fill;
+                    c.a *= alpha;
+                    pixels[y * size + x] = c;
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        private static void EnsureTileStyles()
+        {
+            if (itemTileStyle != null) return;
+
+            tileNormalTex = MakeRoundedTex(48, 9,
+                new Color(0.11f, 0.09f, 0.15f, 0.95f), new Color(0.06f, 0.05f, 0.09f, 0.95f),
+                UITheme.AccentDim);
+            tileHoverTex = MakeRoundedTex(48, 9,
+                new Color(0.16f, 0.12f, 0.21f, 0.97f), new Color(0.09f, 0.07f, 0.13f, 0.97f),
+                UITheme.Accent);
+
+            itemTileStyle = new GUIStyle
+            {
+                imagePosition = ImagePosition.ImageAbove,
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                wordWrap = true,
+                alignment = TextAnchor.LowerCenter,
+                padding = new RectOffset(4, 4, 6, 6),
+                border = new RectOffset(9, 9, 9, 9)
+            };
+            itemTileStyle.normal.background = tileNormalTex;
+            itemTileStyle.normal.textColor = UITheme.TextHeader;
+            itemTileStyle.hover.background = tileHoverTex;
+            itemTileStyle.hover.textColor = UITheme.TextHeader;
+
+            // Hat-плитка — без картинки, поэтому текст просто по центру, покрупнее.
+            hatTileStyle = new GUIStyle
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                wordWrap = true,
+                alignment = TextAnchor.MiddleCenter,
+                padding = new RectOffset(6, 6, 4, 4),
+                border = new RectOffset(9, 9, 9, 9)
+            };
+            hatTileStyle.normal.background = tileNormalTex;
+            hatTileStyle.normal.textColor = UITheme.TextHeader;
+            hatTileStyle.hover.background = tileHoverTex;
+            hatTileStyle.hover.textColor = UITheme.TextHeader;
+        }
+
+        /// <summary>Сетка плиток. icon может быть null (тогда просто карточка с текстом —
+        /// это то, что теперь используется для Hats).</summary>
+        private static void DrawTileGrid(string[] names, System.Func<string, Texture2D> iconGetter,
+            GUIStyle style, System.Action<string, bool> onClick, ref Vector2 scrollPos,
+            float scrollHeight, int columns = 4, float cellSize = 84f)
+        {
+            EnsureTileStyles();
+            scrollPos = GUILayout.BeginScrollView(scrollPos, GUILayout.Height(scrollHeight));
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (i % columns == 0) GUILayout.BeginHorizontal();
+
+                string name = names[i];
+                Texture2D icon = iconGetter != null ? iconGetter(name) : null;
+                var content = icon != null ? new GUIContent(name, icon) : new GUIContent(name);
+
+                GUILayout.Space(4);
+                if (GUILayout.Button(content, style, GUILayout.Width(cellSize), GUILayout.Height(cellSize)))
+                {
+                    onClick(name, Event.current.shift);
+                }
+
+                if (i % columns == columns - 1 || i == names.Length - 1)
+                {
+                    GUILayout.Space(4);
+                    GUILayout.EndHorizontal();
+                }
+            }
+
+            GUILayout.EndScrollView();
+        }
+
+        // ============================================================
+        //  ОКНО СПАВНА
+        // ============================================================
         private void SpawnWindow(int windowID)
         {
+            SpawnMenuRect.width = 460f;
+            SpawnMenuRect.height = 520f;
+
+            GUILayout.BeginHorizontal();
             for (int i = 0; i < spawnTabs.Length; i++)
             {
-                bool isSelected = (spawnTab == i);
-                GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
-
-                // Используем UITheme.DrawButton с кастомной высотой
-                if (UITheme.DrawButton(spawnTabs[i], 30f))
+                if (UITheme.DrawSidebarTab(spawnTabs[i], spawnTab == i, 30f))
                 {
                     spawnTab = i;
                 }
-
-                GUI.backgroundColor = Color.gray;
             }
-            GUILayout.Space(10);
+            GUILayout.EndHorizontal();
 
-            if (spawnTab == 0)
-            {
-                GUILayout.Label($"Monsters: {monsterList.Length}", UITheme.Header);
+            UITheme.Divider(6f);
 
-                GUI.color = new Color(0.3f, 0.8f, 1f);
-                if (UITheme.DrawButton("🔄 Refresh Monster List", 25f))
-                {
-                    RefreshMonsterList();
-                    Notification.Info("Monsters", "Monster list refreshed", NotificationDuration.sh);
-                }
-                GUI.color = Color.white;
-                GUILayout.Space(5);
-
-                monsterScrollPos = GUILayout.BeginScrollView(monsterScrollPos, GUILayout.Width(330), GUILayout.Height(180));
-
-                for (int i = 0; i < monsterList.Length; i++)
-                {
-                    bool isSelected = selectedMonsterIndex == i;
-                    string monsterName = monsterList[i];
-
-                    GUI.backgroundColor = isSelected ? new Color(0.2f, 0.5f, 0.2f) : Color.gray;
-
-                    if (UITheme.DrawButton(monsterName, 28f))
-                    {
-                        selectedMonsterIndex = i;
-                        logger.LogInfo($"Selected monster: {monsterName}");
-                    }
-
-                    GUI.backgroundColor = Color.gray;
-                }
-
-                GUILayout.EndScrollView();
-
-                GUI.color = Color.red;
-                if (UITheme.DrawButton($"Spawn {monsterList[selectedMonsterIndex]}", 35f))
-                {
-                    SpawnMonster(monsterList[selectedMonsterIndex]);
-                }
-                GUI.color = Color.white;
-            }
-            else if (spawnTab == 1)
-            {
-                GUILayout.Label($"Items: {itemList.Length}", UITheme.Header);
-
-                GUI.color = new Color(0.3f, 0.8f, 1f);
-                if (UITheme.DrawButton("🔄 Refresh Item List", 25f))
-                {
-                    RefreshItemList();
-                    Notification.Info("Items", "Item list refreshed", NotificationDuration.sh);
-                }
-                GUI.color = Color.white;
-                GUILayout.Space(5);
-
-                itemsScrollPos = GUILayout.BeginScrollView(itemsScrollPos, GUILayout.Width(330), GUILayout.Height(250));
-
-                for (int i = 0; i < itemList.Length; i++)
-                {
-                    bool isSelected = selectedItemIndex == i;
-                    string itemName = itemList[i];
-
-                    GUI.backgroundColor = isSelected ? new Color(0.2f, 0.5f, 0.2f) : Color.gray;
-
-                    if (UITheme.DrawButton(itemName, 30f))
-                    {
-                        selectedItemIndex = i;
-                        logger.LogInfo($"Selected item: {itemName}");
-                    }
-
-                    GUI.backgroundColor = Color.gray;
-                }
-
-                GUILayout.EndScrollView();
-
-                GUI.color = Color.yellow;
-                if (UITheme.DrawButton($"Spawn {itemList[selectedItemIndex]}", 35f))
-                {
-                    SpawnItem(itemList[selectedItemIndex]);
-                }
-                GUI.color = Color.white;
-            }
-            else if (spawnTab == 2)
-            {
-                GUILayout.Label($"Hats: {hatNames.Length}", UITheme.Header);
-
-                hatScrollPos = GUILayout.BeginScrollView(hatScrollPos, GUILayout.Width(330), GUILayout.Height(200));
-
-                for (int i = 0; i < hatNames.Length; i++)
-                {
-                    bool isSelected = selectedHatIndex == i;
-                    string hatName = hatNames[i];
-
-                    GUI.backgroundColor = isSelected ? new Color(0.2f, 0.5f, 0.2f) : Color.gray;
-
-                    if (UITheme.DrawButton(hatName, 25f))
-                    {
-                        selectedHatIndex = i;
-                        logger.LogInfo($"Selected hat: {hatName}");
-                    }
-
-                    GUI.backgroundColor = Color.gray;
-                }
-
-                GUILayout.EndScrollView();
-
-                GUI.color = new Color(1f, 0.8f, 0f);
-                if (UITheme.DrawButton($"Give {hatNames[selectedHatIndex]} to me", 35f))
-                {
-                    GiveHatToPlayer(hatNames[selectedHatIndex], Player.localPlayer);
-                }
-                GUI.color = Color.white;
-
-                GUI.color = new Color(0.5f, 1f, 0.5f);
-                if (UITheme.DrawButton($"Give {hatNames[selectedHatIndex]} to ALL", 35f))
-                {
-                    GiveHatToAll(hatNames[selectedHatIndex]);
-                }
-                GUI.color = Color.white;
-
-                GUI.color = Color.red;
-                if (UITheme.DrawButton("Remove Hat from me", 30f))
-                {
-                    RemoveHatFromPlayer(Player.localPlayer);
-                }
-                GUI.color = Color.white;
-
-                if (UITheme.DrawButton("Remove Hats from ALL", 30f))
-                {
-                    RemoveHatsFromAll();
-                }
-
-                UITheme.Divider(10f);
-
-                UITheme.SectionLabel("Extra Actions");
-
-                GUI.color = new Color(1f, 0.5f, 0f);
-                if (UITheme.DrawButton("Unlock ALL Hats", 35f))
-                {
-                    UnlockAllHats();
-                    Notification.Info("Hat", "Unlock all hats", NotificationDuration.sh);
-                }
-                GUI.color = Color.white;
-                bool isMaster = PhotonNetwork.IsMasterClient;
-                if (PhotonNetwork.IsMasterClient)
-                {
-                    GUI.color = new Color(0.3f, 0.8f, 1f);
-                    if (UITheme.DrawButton("Restock Shop (Host)", 35f))
-                    {
-                        ForceRestockShopRPC();
-                        if (isMaster == false)
-                        {
-                            Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
-                        }
-
-                    }
-                    GUI.color = Color.white;
-                }
-                else
-                {
-                    GUI.color = Color.gray;
-                    GUILayout.Button("Restock Shop (Host only)", GUILayout.Height(35));
-                    GUI.color = Color.white;
-                }
-
-                int hatCount = GetAllHats().Count;
-                GUILayout.Label($"Total hats in database: {hatCount}", UITheme.Label);
-            }
+            if (spawnTab == 0) DrawMonstersTab();
+            else if (spawnTab == 1) DrawItemsTab();
+            else if (spawnTab == 2) DrawHatsTab();
 
             GUI.DragWindow();
         }
+
+        private void DrawMonstersTab()
+        {
+            GUILayout.Label($"Monsters: {monsterList.Length}", UITheme.Header);
+
+            GUI.color = new Color(0.3f, 0.8f, 1f);
+            if (UITheme.DrawButton("Refresh Monster List", 25f))
+            {
+                RefreshMonsterList();
+                Notification.Info("Monsters", "Monster list refreshed", NotificationDuration.sh);
+            }
+            GUI.color = Color.white;
+            GUILayout.Space(5);
+
+            monsterScrollPos = GUILayout.BeginScrollView(monsterScrollPos, GUILayout.Height(220));
+            for (int i = 0; i < monsterList.Length; i++)
+            {
+                bool isSelected = selectedMonsterIndex == i;
+                string monsterName = monsterList[i];
+
+                GUI.backgroundColor = isSelected ? new Color(0.2f, 0.5f, 0.2f) : Color.gray;
+                if (UITheme.DrawButton(monsterName, 28f))
+                {
+                    selectedMonsterIndex = i;
+                    logger.LogInfo($"Selected monster: {monsterName}");
+                }
+                GUI.backgroundColor = Color.gray;
+            }
+            GUILayout.EndScrollView();
+
+            GUI.color = Color.red;
+            if (UITheme.DrawButton($"Spawn {monsterList[selectedMonsterIndex]}", 35f))
+            {
+                SpawnMonster(monsterList[selectedMonsterIndex]);
+            }
+            GUI.color = Color.white;
+        }
+
+        private void DrawItemsTab()
+        {
+            GUILayout.Label($"Items: {itemList.Length}", UITheme.Header);
+
+            GUI.color = new Color(0.3f, 0.8f, 1f);
+            if (UITheme.DrawButton("Refresh Item List", 25f))
+            {
+                RefreshItemList();
+                Notification.Info("Items", "Item list refreshed", NotificationDuration.sh);
+            }
+            GUILayout.Space(2);
+            if (UITheme.DrawButton("Destroy All Items", 35f))
+            {
+                DestroyAllItems();
+            }
+            GUI.color = Color.white;
+            GUILayout.Space(5);
+
+            DrawTileGrid(itemList, GetItemIcon, itemTileStyle, (itemName, shift) =>
+            {
+                selectedItemIndex = System.Array.IndexOf(itemList, itemName);
+                SpawnItem(itemName);
+            }, ref itemsScrollPos, 380f);
+        }
+
+        // --- Hats: без картинок вообще, просто красивые текстовые карточки ---
+        private void DrawHatsTab()
+        {
+            GUILayout.Label($"Hats: {hatNames.Length}", UITheme.Header);
+            GUILayout.Label("Клик — надеть на себя. Shift+клик — выдать всем.", UITheme.Label);
+            GUILayout.Space(5);
+
+            DrawTileGrid(hatNames, null, hatTileStyle, (hatName, shift) =>
+            {
+                selectedHatIndex = System.Array.IndexOf(hatNames, hatName);
+                if (shift) GiveHatToAll(hatName);
+                else GiveHatToPlayer(hatName, Player.localPlayer);
+            }, ref hatScrollPos, 300f, 4, 70f);
+
+            GUILayout.Space(6);
+            GUILayout.BeginHorizontal();
+            GUI.color = Color.red;
+            if (UITheme.DrawButton("Remove Hat from me", 28f)) RemoveHatFromPlayer(Player.localPlayer);
+            if (UITheme.DrawButton("Remove Hats from ALL", 28f)) RemoveHatsFromAll();
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            UITheme.Divider(10f);
+            UITheme.SectionLabel("Extra Actions");
+
+            GUI.color = new Color(1f, 0.5f, 0f);
+            if (UITheme.DrawButton("Unlock ALL Hats", 30f))
+            {
+                UnlockAllHats();
+                Notification.Info("Hat", "Unlock all hats", NotificationDuration.sh);
+            }
+            GUI.color = Color.white;
+
+            bool isMaster = PhotonNetwork.IsMasterClient;
+            if (isMaster)
+            {
+                GUI.color = new Color(0.3f, 0.8f, 1f);
+                if (UITheme.DrawButton("Restock Shop (Host)", 30f)) ForceRestockShopRPC();
+                GUI.color = Color.white;
+            }
+            else
+            {
+                GUI.color = Color.gray;
+                GUILayout.Button("Restock Shop (Host only)", GUILayout.Height(30));
+                GUI.color = Color.white;
+            }
+
+            int hatCount = GetAllHats().Count;
+            GUILayout.Label($"Total hats in database: {hatCount}", UITheme.Label);
+        }
+
 
 
 
@@ -2684,6 +2775,60 @@ namespace ContentWarning
             }
         }
 
+
+
+        // ============================================================
+        //  ПОЛНАЯ ИНФОРМАЦИЯ ОБ ИГРОКЕ В ОТДЕЛЬНОМ ОКНЕ
+        // ============================================================
+        private void ShowPlayerFullInfoInMenu(Player player)
+        {
+            if (player == null) return;
+
+            currentFullPlayerName = MainController.GetPlayerName(player);
+            currentFullPlayerInfo = PlayerInfoManager.GetFullPlayerInfo(player);
+            showFullPlayerInfo = true;
+        }
+
+
+        private void FullPlayerInfoWindow(int windowID)
+        {
+            fullPlayerInfoRect.width = 550;
+            fullPlayerInfoRect.height = 650;
+
+            GUILayout.BeginVertical();
+            fullPlayerInfoScrollPos = GUILayout.BeginScrollView(fullPlayerInfoScrollPos, GUILayout.Width(530), GUILayout.Height(580));
+
+            // Отображаем информацию с моноширинным шрифтом для сохранения форматирования
+            GUIStyle monoStyle = new GUIStyle(GUI.skin.label);
+            monoStyle.fontStyle = FontStyle.Normal;
+            monoStyle.fontSize = 11;
+            monoStyle.richText = true;
+
+            GUILayout.TextArea(currentFullPlayerInfo, monoStyle, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+
+            GUILayout.EndScrollView();
+            GUILayout.EndVertical();
+
+            UITheme.Divider(3f);
+
+            // Кнопки внизу
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("📋 Copy", 25f))
+            {
+                GUIUtility.systemCopyBuffer = currentFullPlayerInfo;
+                Notification.Info("Info", "📋 Copied!", NotificationDuration.sh);
+            }
+            if (UITheme.DrawButton("❌ Close", 25f))
+            {
+                showFullPlayerInfo = false;
+            }
+            GUILayout.EndHorizontal();
+
+            GUI.DragWindow();
+        }
+
+
+
         /// <summary>
         /// Альтернативный метод принудительного сна
         /// </summary>
@@ -2790,12 +2935,75 @@ namespace ContentWarning
         }
 
 
+        private void ForceNextDay()
+        {
+            var stats = SurfaceNetworkHandler.RoomStats;
+            if (stats == null)
+            {
+                Notification.Info("Day", "❌ Stats not found!", NotificationDuration.med);
+                return;
+            }
+
+            if (!PhotonNetwork.IsMasterClient)
+            {
+                Notification.Info("Day", "⚠️ Only host can do this!", NotificationDuration.med);
+                return;
+            }
+
+            try
+            {
+                // Сохраняем текущие значения для логирования
+                int oldDay = stats.CurrentDay;
+                int oldQuota = stats.CurrentQuota;
+                int oldTarget = stats.QuotaToReach;
+
+                // Вызываем переход на следующий день
+                stats.NextDay();
+
+                logger.LogInfo($"📅 Next Day: {oldDay} → {stats.CurrentDay}");
+                logger.LogInfo($"📊 Quota: {oldQuota} → {stats.CurrentQuota} (Target: {stats.QuotaToReach})");
+
+                Notification.Info("Day", $"📅 Day {stats.CurrentDay} started!", NotificationDuration.med);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ NextDay error: {ex.Message}");
+                Notification.Info("Day", "❌ Failed!", NotificationDuration.med);
+            }
+        }
+
+        // Версия с переходом на N дней вперед
+        private void ForceNextDay(int days)
+        {
+            var stats = SurfaceNetworkHandler.RoomStats;
+            if (stats == null) return;
+            if (!PhotonNetwork.IsMasterClient)
+            {
+                Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+                return;
+            }
+
+            for (int i = 0; i < days; i++)
+            {
+                stats.NextDay();
+            }
+
+            logger.LogInfo($"📅 Advanced {days} days. Current day: {stats.CurrentDay}");
+            Notification.Info("Day", $"📅 +{days} days → Day {stats.CurrentDay}", NotificationDuration.med);
+        }
+
+
+        /// <summary>
+        /// Подключиться к случайной комнате
+        /// </summary>
+        /// <summary
+
         // ============================================================
         //  НОВЫЕ ПОЛЯ КЛАССА — добавь рядом с disableRemoveMoney/selectedLevel и т.п.
         // ============================================================
         //
         private int selectedTab = 0;
-        private static readonly string[] roomTabNames = { "Lobby", "Economy", "World", "Quota/tasks", "Room" };
+        private static readonly string[] roomTabNames = { "Lobby", "Economy", "World", "Quota/tasks", "Room", "Days", "Players" };
         private static readonly Color DangerAccent = new Color(0.82f, 0.32f, 0.32f);
         private float crashArmedUntil = -1f;
         private float crashArmedUntil1 = -1f;// "вооружение" кнопки Crash — требует повторного клика
@@ -2807,11 +3015,11 @@ namespace ContentWarning
         //  ЗАМЕНА ДЛЯ RoomWindow — было 750px "простынёй" из 8 секций подряд,
         //  стало: сайдбар с 4 вкладками + контент только активной вкладки.
         // ============================================================
-
+        private Vector2 playersInfoScrollPos = Vector2.zero;
         private void RoomWindow(int windowID)
         {
-            RoomMenuRect.width = 760;
-            RoomMenuRect.height = 480;
+            RoomMenuRect.width = 700;
+            RoomMenuRect.height = 520;
 
             bool isMaster = PhotonNetwork.IsMasterClient;
 
@@ -2826,13 +3034,13 @@ namespace ContentWarning
 
 
             for (int i = 0; i < roomTabNames.Length; i++)
-               {
-                   Color? accent = (i == roomTabNames.Length - 1) ? DangerAccent : (Color?)null;
+            {
+                Color? accent = (i == roomTabNames.Length - 1) ? DangerAccent : (Color?)null;
                 if (UITheme.DrawSidebarTab(roomTabNames[i], selectedTab == i, 32f))
                 {
-                  selectedTab = i;
+                    selectedTab = i;
                 }
-             }
+            }
 
 
 
@@ -2853,6 +3061,8 @@ namespace ContentWarning
                 case 2: DrawWorldTab(isMaster); break;
                 case 3: DrawDangerTab(); break;
                 case 4: DrawRoomTab(isMaster); break;
+                case 5: DrawDaysTab(isMaster); break;
+                case 6: DrawPlayersInfoTab(); break;
             }
 
             GUILayout.EndVertical();
@@ -2862,8 +3072,80 @@ namespace ContentWarning
         }
 
 
+        // ============================================================
+        //  PLAYERS INFO TAB — полная информация об игроках
+        // ============================================================
+        // ============================================================
+        //  PLAYERS INFO TAB — компактная версия с кнопками
+        // ============================================================
+        private void DrawPlayersInfoTab()
+        {
+            UITheme.SectionLabel("👤 PLAYERS");
+            UITheme.Divider(3f);
 
+            // Получаем всех игроков
+            var handler = PlayerHandler.instance;
+            if (handler == null || handler.players.Count == 0)
+            {
+                GUI.color = Color.yellow;
+                GUILayout.Label("❌ No players found!", UITheme.Label);
+                GUI.color = Color.white;
+                return;
+            }
 
+            // Компактная информация о комнате
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Players: {handler.players.Count}  |  Alive: {handler.playersAlive.Count}", UITheme.Label);
+            GUILayout.FlexibleSpace();
+            GUILayout.Label($"Host: {(PhotonNetwork.IsMasterClient ? "✅" : "❌")}", UITheme.Label);
+            GUILayout.EndHorizontal();
+
+            UITheme.Divider(3f);
+
+            // Кнопка обновления
+            if (UITheme.DrawButton("🔄 Refresh Players", 24f))
+            {
+                allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
+                    .Where(p => p != null && !p.ai)
+                    .ToArray();
+                logger.LogInfo("🔄 Players list refreshed!");
+                Notification.Info("Players", "🔄 Refreshed!", NotificationDuration.sh);
+            }
+
+            UITheme.Divider(3f);
+
+            // Список игроков в виде кнопок
+            playersInfoScrollPos = GUILayout.BeginScrollView(playersInfoScrollPos, GUILayout.Height(300));
+
+            foreach (var player in handler.players)
+            {
+                if (player == null) continue;
+
+                string playerName = MainController.GetPlayerName(player);
+                bool isLocal = player == Player.localPlayer;
+                bool isAlive = player.data != null && !player.data.dead;
+
+                // Статус и иконка
+                string statusIcon = isAlive ? "🟢" : "💀";
+                string localTag = isLocal ? " ⭐" : "";
+                string displayName = $"{statusIcon} {playerName}{localTag}";
+
+                // Кнопка игрока
+                if (UITheme.DrawButton(displayName, 28f))
+                {
+                    // При нажатии показываем полную информацию в отдельном окне
+                    ShowPlayerFullInfoInMenu(player);
+                }
+            }
+
+            GUILayout.EndScrollView();
+        }
+        // Для отображения полной информации в отдельном окне
+        private bool showFullPlayerInfo = false;
+        private Rect fullPlayerInfoRect = new Rect(100, 100, 550, 650);
+        private string currentFullPlayerInfo = "";
+        private string currentFullPlayerName = "";
+        private Vector2 fullPlayerInfoScrollPos = Vector2.zero;
         // ============================================================
         //  LOBBY — статус лобби + старт/стоп игры
         // ============================================================
@@ -2895,7 +3177,7 @@ namespace ContentWarning
             {
                 if (UITheme.DrawButton("Take Host", 28f))
                 {
-                    TakeHost();
+                    HostTakeoverPatch.RequestHostTakeover();
                 }
             }
             GUILayout.EndHorizontal();
@@ -2988,7 +3270,7 @@ namespace ContentWarning
                 }
                 else
                 {
-                    crashArmedUntil = Time.realtimeSinceStartup + 3f; 
+                    crashArmedUntil = Time.realtimeSinceStartup + 3f;
                 }
             }
 
@@ -3083,6 +3365,235 @@ namespace ContentWarning
             GUILayout.EndVertical();
         }
 
+
+        private void DrawDaysTab(bool isMaster)
+        {
+            var stats = SurfaceNetworkHandler.RoomStats;
+
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("📅 DAY MANAGEMENT");
+            GUILayout.Space(2);
+
+            // Текущий статус
+            if (stats != null)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"Current Day: {stats.CurrentDay}", UITheme.Label);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label($"Days Left: {stats.GetDaysLeft()}", UITheme.Label);
+                GUILayout.EndHorizontal();
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"Quota Day: {stats.CurrentQuotaDay}/{stats.DaysPerQutoa}", UITheme.Label);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label($"Total Quota: {stats.CurrentQuota}/{stats.QuotaToReach}", UITheme.Label);
+                GUILayout.EndHorizontal();
+            }
+            else
+            {
+                GUILayout.Label("❌ Stats not available!", UITheme.Label);
+            }
+            GUILayout.EndVertical();
+
+            UITheme.Divider(5f);
+
+            // ===== УПРАВЛЕНИЕ ДНЯМИ =====
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("FORCE NEXT DAY");
+            GUILayout.Space(2);
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("⏭ Next Day", 28f))
+            {
+                if (isMaster)
+                    DayController.ForceNextDay();
+                else
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("⏭ +5 Days", 28f))
+            {
+                if (isMaster)
+                    DayController.ForceNextDay(5);
+                else
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("⏭ +10 Days", 28f))
+            {
+                if (isMaster)
+                    DayController.ForceNextDay(10);
+                else
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+
+            UITheme.Divider(5f);
+
+            // ===== РУЧНАЯ УСТАНОВКА ДНЯ =====
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("SET DAY MANUALLY");
+            GUILayout.Space(2);
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("-10", 25f))
+            {
+                if (isMaster && stats != null)
+                {
+                    int newDay = Mathf.Max(1, stats.CurrentDay - 10);
+                    stats.SetCurrentDay(newDay);
+                    MainController.logger.LogInfo($"📅 Day set to: {newDay}");
+                    Notification.Info("Day", $"📅 Day {newDay}", NotificationDuration.med);
+                }
+                else if (!isMaster)
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("-1", 25f))
+            {
+                if (isMaster && stats != null)
+                {
+                    int newDay = Mathf.Max(1, stats.CurrentDay - 1);
+                    stats.SetCurrentDay(newDay);
+                    MainController.logger.LogInfo($"📅 Day set to: {newDay}");
+                    Notification.Info("Day", $"📅 Day {newDay}", NotificationDuration.med);
+                }
+                else if (!isMaster)
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("+1", 25f))
+            {
+                if (isMaster && stats != null)
+                {
+                    int newDay = stats.CurrentDay + 1;
+                    stats.SetCurrentDay(newDay);
+                    MainController.logger.LogInfo($"📅 Day set to: {newDay}");
+                    Notification.Info("Day", $"📅 Day {newDay}", NotificationDuration.med);
+                }
+                else if (!isMaster)
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("+10", 25f))
+            {
+                if (isMaster && stats != null)
+                {
+                    int newDay = stats.CurrentDay + 10;
+                    stats.SetCurrentDay(newDay);
+                    MainController.logger.LogInfo($"📅 Day set to: {newDay}");
+                    Notification.Info("Day", $"📅 Day {newDay}", NotificationDuration.med);
+                }
+                else if (!isMaster)
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("🔄 Reset to Day 1", 28f))
+            {
+                if (isMaster && stats != null)
+                {
+                    stats.SetCurrentDay(1);
+                    MainController.logger.LogInfo("📅 Day reset to 1");
+                    Notification.Info("Day", "📅 Reset to Day 1", NotificationDuration.med);
+                }
+                else if (!isMaster)
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+
+            UITheme.Divider(5f);
+
+            // ===== УПРАВЛЕНИЕ КВОТОЙ (DAYS PER QUOTA) =====
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("QUOTA DAYS (DaysPerQuota)");
+            GUILayout.Space(2);
+
+            if (stats != null)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"Current: {stats.DaysPerQutoa} days per quota", UITheme.Label);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label($"Status: {DayController.GetQuotaStatus()}", UITheme.Label);
+                GUILayout.EndHorizontal();
+            }
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("-1 Day", 25f))
+            {
+                if (isMaster)
+                    DayController.DecreaseQuotaDays();
+                else
+                    Notification.Info("Quota", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("+1 Day", 25f))
+            {
+                if (isMaster)
+                    DayController.IncreaseQuotaDays();
+                else
+                    Notification.Info("Quota", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("+3 Days", 25f))
+            {
+                if (isMaster)
+                    DayController.AddQuotaDays(3);
+                else
+                    Notification.Info("Quota", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("+7 Days", 25f))
+            {
+                if (isMaster)
+                    DayController.AddQuotaDays(7);
+                else
+                    Notification.Info("Quota", "⚠️ Only host!", NotificationDuration.med);
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("🔄 Reset to 3 Days", 28f))
+            {
+                if (isMaster)
+                    DayController.ResetQuotaDays();
+                else
+                    Notification.Info("Quota", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("📊 Show Status", 28f))
+            {
+                DayController.ShowQuotaStatus();
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+
+            UITheme.Divider(5f);
+
+            // ===== ПОЛНАЯ ИНФОРМАЦИЯ =====
+            GUILayout.BeginVertical("box");
+            UITheme.SectionLabel("FULL STATUS");
+            GUILayout.Space(2);
+
+            if (UITheme.DrawButton("📋 Show Full Status", 28f))
+            {
+                DayController.ShowFullStatus();
+            }
+
+            if (stats != null)
+            {
+                GUILayout.Label($"Is Host: {(isMaster ? "✅ Yes" : "❌ No")}", UITheme.Label);
+                GUILayout.Label($"Game Started: {(SurfaceNetworkHandler.HasStarted ? "✅ Yes" : "❌ No")}", UITheme.Label);
+                GUILayout.Label($"Players: {PhotonNetwork.CurrentRoom?.PlayerCount ?? 0}/{PhotonNetwork.CurrentRoom?.MaxPlayers ?? 0}", UITheme.Label);
+            }
+            GUILayout.EndVertical();
+        }
+
+
+
         // ============================================================
         //  WORLD — время суток, дни, уровень, шар (Diving Bell)
         // ============================================================
@@ -3114,26 +3625,68 @@ namespace ContentWarning
 
             UITheme.Divider(5f);
 
+            // --- ОБНОВЛЕННЫЙ БЛОК DAYS С NEXT DAY ---
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("DAYS");
             GUILayout.Space(2);
-            GUILayout.Label($"Current: {DayController.GetStatusText()}", UITheme.Label);
+
+            var stats = SurfaceNetworkHandler.RoomStats;
+            if (stats != null)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"Current Day: {stats.CurrentDay}", UITheme.Label);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label($"Days Left: {stats.GetDaysLeft()}", UITheme.Label);
+                GUILayout.EndHorizontal();
+            }
+            else
+            {
+                GUILayout.Label($"Current: {DayController.GetFullStatus()}", UITheme.Label);
+            }
+
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-1", 25f)) DayController.AddDaysPerQuota(-1);
-            if (UITheme.DrawButton("+1", 25f)) DayController.AddDaysPerQuota(1);
-            if (UITheme.DrawButton("+5", 25f)) DayController.AddDaysPerQuota(5);
+            if (UITheme.DrawButton("-1", 25f))
+            {
+                if (isMaster && stats != null)
+                {
+                    int newDay = Mathf.Max(1, stats.CurrentDay - 1);
+                    stats.SetCurrentDay(newDay);
+                    logger.LogInfo($"📅 Day set to: {newDay}");
+                    Notification.Info("Day", $"📅 Day {newDay}", NotificationDuration.med);
+                }
+                else if (!isMaster)
+                {
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+                }
+            }
+
+            if (UITheme.DrawButton("+1", 25f))
+            {
+                if (isMaster)
+                    ForceNextDay();
+                else
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+
+            if (UITheme.DrawButton("+5", 25f))
+            {
+                if (isMaster)
+                    ForceNextDay(5);
+                else
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
+            }
+
             if (UITheme.DrawButton("Reset", 25f))
             {
-                var stats = SurfaceNetworkHandler.RoomStats;
-                if (stats != null)
+                if (isMaster && stats != null)
                 {
-                    var prop = typeof(RoomStatsHolder).GetProperty("DaysPerQutoa",
-                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                    if (prop != null)
-                    {
-                        prop.SetValue(stats, 3, null);
-                        logger.LogInfo("Days reset to 3");
-                    }
+                    stats.SetCurrentDay(1);
+                    logger.LogInfo("📅 Day reset to 1");
+                    Notification.Info("Day", "📅 Reset to Day 1", NotificationDuration.med);
+                }
+                else if (!isMaster)
+                {
+                    Notification.Info("Day", "⚠️ Only host!", NotificationDuration.med);
                 }
             }
             GUILayout.EndHorizontal();
@@ -4213,88 +4766,7 @@ namespace ContentWarning
                 logger.LogError($"Failed to add Meta Coins: {ex.Message}");
             }
         }
-
-        public static void AddMetaCoinsToPlayer(Player player, int amount)
-        {
-            if (player == null)
-            {
-                logger.LogError("❌ Игрок не найден!");
-                return;
-            }
-
-            try
-            {
-                if (player == Player.localPlayer)
-                {
-                    var metaHandler = RetrievableSingleton<MetaProgressionHandler>.Instance;
-                    if (metaHandler != null)
-                    {
-                        var field = typeof(MetaProgressionHandler).GetField("metaCoins",
-                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                        if (field != null)
-                        {
-                            int currentCoins = (int)field.GetValue(metaHandler);
-                            int newCoins = currentCoins + amount;
-                            field.SetValue(metaHandler, newCoins);
-
-                            var updateMethod = typeof(MetaProgressionHandler).GetMethod("UpdateAndSave",
-                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                            if (updateMethod != null)
-                            {
-                                updateMethod.Invoke(metaHandler, null);
-                            }
-
-                            logger.LogInfo($"🪙 Добавлено {amount} MC игроку {GetPlayerName(player)} (Всего: {newCoins})");
-                            return;
-                        }
-                    }
-                }
-
-                logger.LogWarning($"⚠️ Добавление MC для {GetPlayerName(player)} работает только для локального игрока");
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"❌ Ошибка добавления MC: {ex.Message}");
-            }
-        }
-
-        public static void AddMetaCoinsToAll(int amount)
-        {
-            try
-            {
-                var metaHandler = RetrievableSingleton<MetaProgressionHandler>.Instance;
-                if (metaHandler == null)
-                {
-                    logger.LogError("❌ MetaProgressionHandler не найден!");
-                    return;
-                }
-
-                var field = typeof(MetaProgressionHandler).GetField("metaCoins",
-                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                if (field != null)
-                {
-                    int currentCoins = (int)field.GetValue(metaHandler);
-                    int newCoins = currentCoins + amount;
-                    field.SetValue(metaHandler, newCoins);
-
-                    var updateMethod = typeof(MetaProgressionHandler).GetMethod("UpdateAndSave",
-                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                    if (updateMethod != null)
-                    {
-                        updateMethod.Invoke(metaHandler, null);
-                    }
-
-                    logger.LogInfo($"🪙 Добавлено {amount} MC ВСЕМ игрокам (Всего у вас: {newCoins})");
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"❌ Ошибка добавления MC всем: {ex.Message}");
-            }
-        }
-
+    
         public static string GetPlayerName(Player player)
         {
             if (player == null) return "Unknown";
@@ -4367,264 +4839,6 @@ namespace ContentWarning
             {
                 logger.LogError($"Ошибка получения хоста: {ex.Message}");
                 return "Ошибка";
-            }
-        }
-
-        public static void TakeHost()
-        {
-            try
-            {
-                if (!PhotonNetwork.InRoom)
-                {
-                    MainController.logger.LogError("Вы не в комнате!");
-                    return;
-                }
-
-                if (PhotonNetwork.IsMasterClient)
-                {
-                    MainController.logger.LogInfo("Вы уже хост!");
-                    return;
-                }
-
-                MainController.logger.LogInfo("Пытаемся стать хостом...");
-
-                try
-                {
-                    MainController.logger.LogInfo("[1] Пробуем PhotonNetwork.SetMasterClient...");
-                    PhotonNetwork.SetMasterClient(PhotonNetwork.LocalPlayer);
-                    System.Threading.Thread.Sleep(300);
-
-                    if (PhotonNetwork.IsMasterClient)
-                    {
-                        MainController.logger.LogInfo("Стали хостом через SetMasterClient!");
-                        return;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MainController.logger.LogWarning($"Способ 1 не сработал: {ex.Message}");
-                }
-
-                try
-                {
-                    MainController.logger.LogInfo("[2] Пробуем Room.SetMasterClient через рефлексию...");
-                    var room = PhotonNetwork.CurrentRoom;
-                    if (room != null)
-                    {
-                        var method = room.GetType().GetMethod("SetMasterClient",
-                            BindingFlags.Public | BindingFlags.Instance);
-
-                        if (method != null)
-                        {
-                            method.Invoke(room, new object[] { PhotonNetwork.LocalPlayer });
-                            System.Threading.Thread.Sleep(300);
-
-                            if (PhotonNetwork.IsMasterClient)
-                            {
-                                MainController.logger.LogInfo("Стали хостом через Room.SetMasterClient!");
-                                return;
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MainController.logger.LogWarning($"Способ 2 не сработал: {ex.Message}");
-                }
-
-                try
-                {
-                    MainController.logger.LogInfo("[3] Пробуем OpSetPropertiesOfRoom со свойством 248...");
-                    var room = PhotonNetwork.CurrentRoom;
-                    if (room != null)
-                    {
-                        var clientField = room.GetType().GetField("LoadBalancingClient",
-                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                        if (clientField != null)
-                        {
-                            var client = clientField.GetValue(room);
-                            if (client != null)
-                            {
-                                var gameProperties = new ExitGames.Client.Photon.Hashtable();
-                                gameProperties[248] = PhotonNetwork.LocalPlayer.ActorNumber;
-
-                                var expectedProperties = new ExitGames.Client.Photon.Hashtable();
-                                expectedProperties[248] = room.MasterClientId;
-
-                                var method = client.GetType().GetMethod("OpSetPropertiesOfRoom",
-                                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
-                                    null, new Type[] { typeof(ExitGames.Client.Photon.Hashtable),
-                                              typeof(ExitGames.Client.Photon.Hashtable),
-                                              typeof(WebFlags) }, null);
-
-                                if (method != null)
-                                {
-                                    method.Invoke(client, new object[] { gameProperties, expectedProperties, null });
-                                    System.Threading.Thread.Sleep(300);
-
-                                    if (PhotonNetwork.IsMasterClient)
-                                    {
-                                        MainController.logger.LogInfo("Стали хостом через OpSetPropertiesOfRoom!");
-                                        return;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MainController.logger.LogWarning($"Способ 3 не сработал: {ex.Message}");
-                }
-
-                try
-                {
-                    MainController.logger.LogInfo("[4] Пробуем принудительную смену masterClientId...");
-                    var room = PhotonNetwork.CurrentRoom;
-                    if (room != null)
-                    {
-                        var field = room.GetType().GetField("masterClientId",
-                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                        if (field != null)
-                        {
-                            int oldMasterId = (int)field.GetValue(room);
-                            int newMasterId = PhotonNetwork.LocalPlayer.ActorNumber;
-
-                            field.SetValue(room, newMasterId);
-                            MainController.logger.LogInfo($"   masterClientId изменён с {oldMasterId} на {newMasterId}");
-
-                            var isMasterField = typeof(PhotonNetwork).GetField("m_IsMasterClient",
-                                BindingFlags.NonPublic | BindingFlags.Static);
-
-                            if (isMasterField != null)
-                            {
-                                isMasterField.SetValue(null, true);
-                            }
-
-                            var playersField = room.GetType().GetField("players",
-                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                            if (playersField != null)
-                            {
-                                var players = playersField.GetValue(room) as Dictionary<int, Player>;
-                                if (players != null)
-                                {
-                                    if (players.ContainsKey(oldMasterId))
-                                    {
-                                        var oldMaster = players[oldMasterId];
-                                        var isMasterClientField = typeof(Player).GetField("IsMasterClient",
-                                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                                        if (isMasterClientField != null)
-                                        {
-                                            isMasterClientField.SetValue(oldMaster, false);
-                                        }
-                                    }
-
-                                    if (players.ContainsKey(newMasterId))
-                                    {
-                                        var newMaster = players[newMasterId];
-                                        var isMasterClientField = typeof(Player).GetField("IsMasterClient",
-                                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                                        if (isMasterClientField != null)
-                                        {
-                                            isMasterClientField.SetValue(newMaster, true);
-                                        }
-                                    }
-                                }
-                            }
-
-                            MainController.logger.LogInfo("Стали хостом принудительно через рефлексию!");
-                            return;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MainController.logger.LogWarning($"Способ 4 не сработал: {ex.Message}");
-                }
-
-                try
-                {
-                    MainController.logger.LogInfo("[5] Пробуем найти RPC для смены хоста...");
-                    PhotonView view = UnityEngine.Object.FindObjectOfType<PhotonView>();
-                    if (view != null)
-                    {
-                        var methods = view.GetType().GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                        foreach (var method in methods)
-                        {
-                            var rpcAttr = method.GetCustomAttribute<Photon.Pun.PunRPC>();
-                            if (rpcAttr != null)
-                            {
-                                string name = method.Name;
-                                if (name.Contains("Master") || name.Contains("Host") ||
-                                    name.Contains("Transfer") || name.Contains("SetMaster"))
-                                {
-                                    MainController.logger.LogInfo($"   Найден RPC: {name}, пробуем вызвать...");
-                                    try
-                                    {
-                                        method.Invoke(view, new object[] { PhotonNetwork.LocalPlayer.ActorNumber });
-                                        System.Threading.Thread.Sleep(300);
-
-                                        if (PhotonNetwork.IsMasterClient)
-                                        {
-                                            MainController.logger.LogInfo($"Стали хостом через RPC: {name}!");
-                                            return;
-                                        }
-                                    }
-                                    catch { }
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MainController.logger.LogWarning($"Способ 5 не сработал: {ex.Message}");
-                }
-
-                try
-                {
-                    MainController.logger.LogInfo("Пробуем OpSetMasterClient через LoadBalancingClient...");
-
-                    var clientField = typeof(PhotonNetwork).GetField("client",
-                        BindingFlags.NonPublic | BindingFlags.Static);
-
-                    if (clientField != null)
-                    {
-                        var client = clientField.GetValue(null);
-                        if (client != null)
-                        {
-                            var method = client.GetType().GetMethod("OpSetMasterClient",
-                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
-                                null, new Type[] { typeof(int) }, null);
-
-                            if (method != null)
-                            {
-                                method.Invoke(client, new object[] { PhotonNetwork.LocalPlayer.ActorNumber });
-                                System.Threading.Thread.Sleep(300);
-
-                                if (PhotonNetwork.IsMasterClient)
-                                {
-                                    MainController.logger.LogInfo("Стали хостом через OpSetMasterClient!");
-                                    return;
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MainController.logger.LogWarning($"Способ 6 не сработал: {ex.Message}");
-                }
-
-                MainController.logger.LogError("НЕ УДАЛОСЬ СТАТЬ ХОСТОМ НИ ОДНИМ СПОСОБОМ!");
-            }
-            catch (Exception ex)
-            {
-                MainController.logger.LogError($"КРИТИЧЕСКАЯ ОШИБКА: {ex.Message}");
-                MainController.logger.LogError(ex.StackTrace);
             }
         }
 
@@ -6245,5 +6459,478 @@ namespace ContentWarning
                 }
             }
         }
+
+
+
+
+
+        private void OnPhotonEvent(EventData photonEvent)
+        {
+            if (photonEvent.Code != 100) return;
+
+            try
+            {
+                object[] data = (object[])photonEvent.CustomData;
+                if (data == null || data.Length == 0) return;
+
+                // БЕЗОПАСНОЕ ПРЕОБРАЗОВАНИЕ
+                int amount = 0;
+                try
+                {
+                    amount = Convert.ToInt32(data[0]);
+                }
+                catch
+                {
+                    // Если не int, пробуем другие типы
+                    if (data[0] is float f) amount = (int)f;
+                    else if (data[0] is long l) amount = (int)l;
+                    else if (data[0] is string s) int.TryParse(s, out amount);
+                    else
+                    {
+                        logger.LogWarning($"⚠️ Неизвестный тип данных: {data[0]?.GetType()}");
+                        return;
+                    }
+                }
+
+                AddLocalMetaCoinsReal(amount);
+                logger.LogInfo($"💰 Получено {amount} MC от хоста!");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка получения MC: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Реальное добавление MC локальному игроку через MetaProgressionHandler
+        /// </summary>
+        private void AddLocalMetaCoinsReal(int amount)
+        {
+            try
+            {
+                var metaHandler = RetrievableSingleton<MetaProgressionHandler>.Instance;
+                if (metaHandler == null)
+                {
+                    logger.LogError("❌ MetaProgressionHandler не найден!");
+                    return;
+                }
+
+                // Находим поле metaCoins
+                var field = typeof(MetaProgressionHandler).GetField("metaCoins",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (field == null)
+                {
+                    logger.LogError("❌ Поле metaCoins не найдено!");
+                    return;
+                }
+
+                int currentCoins = (int)field.GetValue(metaHandler);
+                int newCoins = Math.Max(0, currentCoins + amount);
+                field.SetValue(metaHandler, newCoins);
+
+                // Сохраняем изменения
+                var saveMethod = typeof(MetaProgressionHandler).GetMethod("UpdateAndSave",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (saveMethod != null)
+                {
+                    saveMethod.Invoke(metaHandler, null);
+                }
+
+                string sign = amount >= 0 ? "+" : "";
+                Notification.Info("💰 MC", $"{sign}{amount} MC получено!", NotificationDuration.med);
+
+                logger.LogInfo($"✅ MC обновлены: {currentCoins} → {newCoins}");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"❌ Ошибка добавления MC: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Отправка MC всем игрокам (только хост)
+        /// </summary>
+        private void SendMetaCoinsToAll(int amount)
+        {
+            if (!PhotonNetwork.IsMasterClient)
+            {
+                Notification.Info("⚠️", "Только хост может выдавать MC!", NotificationDuration.med);
+                return;
+            }
+
+            if (!PhotonNetwork.InRoom)
+            {
+                logger.LogError("❌ Вы не в комнате!");
+                return;
+            }
+
+            logger.LogInfo($"💰 Выдача {amount} MC всем игрокам...");
+
+            // Отправляем как int
+            object[] eventData = new object[] { amount };
+            RaiseEventOptions options = new RaiseEventOptions
+            {
+                Receivers = ReceiverGroup.All,
+                CachingOption = EventCaching.DoNotCache
+            };
+
+            PhotonNetwork.RaiseEvent(178, eventData, options, SendOptions.SendReliable);
+
+            // Хост тоже получает
+            AddLocalMetaCoinsReal(amount);
+            Notification.Info("💰", $"+{amount} MC выдано ВСЕМ!", NotificationDuration.med);
+        }
+
+        /// <summary>
+        /// Получить текущее количество MC у локального игрока
+        /// </summary>
+        private int GetLocalMetaCoinsAmount()
+        {
+            try
+            {
+                var metaHandler = RetrievableSingleton<MetaProgressionHandler>.Instance;
+                if (metaHandler == null) return 0;
+
+                var field = typeof(MetaProgressionHandler).GetField("metaCoins",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (field == null) return 0;
+
+                return (int)field.GetValue(metaHandler);
+            }
+            catch
+            {
+                return 0;
+            }
+
+            /// <summary>
+            /// Обработчик событий для комнаты
+            /// </summary>
+        }
+        private void OnPhotonEventRoom(EventData photonEvent)
+        {
+            // Обработка событий, связанных с комнатой
+        }
+
+        /// <summary>
+        /// Когда подключились к случайной комнате
+        /// </summary>
+
+        /// <summary>
+        /// Когда не удалось найти случайную комнату
+        /// </summary>
+
+        /// <summary>
+        /// Когда вышли из комнаты
+        /// </summary>
+        public void OnLeftRoom()
+        {
+            logger.LogInfo("👋 Вышли из комнаты");
+        }
+
+        /// <summary>
+        /// Отключает автоматический спавн монстров при входе в комнату
+        /// </summary>
+        private void DisableAutoMonsterSpawn()
+        {
+            try
+            {
+                // Находим все спавнеры монстров
+                var spawners = UnityEngine.Object.FindObjectsOfType<MonsterSpawner>();
+
+                foreach (var spawner in spawners)
+                {
+                    if (spawner != null)
+                    {
+                        // Отключаем спавнер
+                        spawner.gameObject.SetActive(false);
+                        logger.LogInfo($"🚫 Отключен спавнер: {spawner.name}");
+                    }
+                }
+
+                // Находим все спавнеры через рефлексию
+                var spawnerType = Type.GetType("MonsterSpawner, Assembly-CSharp");
+                if (spawnerType != null)
+                {
+                    var instanceField = spawnerType.GetField("instance",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+
+                    if (instanceField != null)
+                    {
+                        var instance = instanceField.GetValue(null);
+                        if (instance != null)
+                        {
+                            var spawnMethod = spawnerType.GetMethod("StopAllSpawning",
+                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                            if (spawnMethod != null)
+                            {
+                                spawnMethod.Invoke(instance, null);
+                                logger.LogInfo("🚫 Спавн монстров остановлен");
+                            }
+                        }
+                    }
+                }
+
+                // Удаляем уже существующих монстров (кроме тех, что нужны)
+                var monsters = UnityEngine.Object.FindObjectsOfType<Player>()
+                    .Where(p => p != null && p.ai)
+                    .ToArray();
+
+                foreach (var monster in monsters)
+                {
+                    if (monster != null && monster.gameObject != null)
+                    {
+                        try
+                        {
+                            // Проверяем, что это не игрок и не важный NPC
+                            if (!monster.gameObject.name.Contains("Player") &&
+                                !monster.gameObject.name.Contains("Important"))
+                            {
+                                UnityEngine.Object.Destroy(monster.gameObject);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                logger.LogInfo($"🗑️ Удалено {monsters.Length} лишних монстров");
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning($"⚠️ Ошибка отключения спавна: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Полная очистка состояния и фикс всех проблем при входе в комнату
+        /// </summary>
+       
+        // ============================================================
+        //  ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ
+        // ============================================================
+
+        /// <summary>
+        /// Фикс взаимодействий с предметами
+        /// </summary>
+       
+        /// <summary>
+        /// Переподключение войса
+        /// </summary>
+        
+
+        /// <summary>
+        /// Синхронизация локального игрока
+        /// </summary>
+     
+        /// <summary>
+        /// Очистка глобального списка PhotonView от мёртвых объектов
+        // ============================================================
+        //  STEAM ПРОФИЛИ ИГРОКОВ
+        // ============================================================
+
+        /// <summary>
+        /// Получить Steam ID игрока
+        /// </summary>
+        public string GetPlayerSteamID(Player player)
+        {
+            if (player == null) return null;
+
+            try
+            {
+                // Способ 1: Через PhotonPlayer.UserId
+                if (player.refs != null && player.refs.view != null && player.refs.view.Controller != null)
+                {
+                    string userId = player.refs.view.Controller.UserId;
+                    if (!string.IsNullOrEmpty(userId))
+                    {
+                        if (userId.StartsWith("steam:"))
+                        {
+                            return userId.Replace("steam:", "");
+                        }
+                        return userId;
+                    }
+                }
+
+                // Способ 2: Через PhotonNetwork.CurrentRoom.Players
+                if (PhotonNetwork.CurrentRoom != null)
+                {
+                    foreach (var kvp in PhotonNetwork.CurrentRoom.Players)
+                    {
+                        var p = kvp.Value;
+                        if (p != null && p.NickName == GetPlayerName(player))
+                        {
+                            string userId = p.UserId;
+                            if (!string.IsNullOrEmpty(userId))
+                            {
+                                if (userId.StartsWith("steam:"))
+                                {
+                                    return userId.Replace("steam:", "");
+                                }
+                                return userId;
+                            }
+                        }
+                    }
+                }
+
+                // Способ 3: Через рефлексию
+                var controllerField = typeof(Player).GetField("photonPlayer",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (controllerField != null)
+                {
+                    var photonPlayer = controllerField.GetValue(player) as Photon.Realtime.Player;
+                    if (photonPlayer != null)
+                    {
+                        string userId = photonPlayer.UserId;
+                        if (!string.IsNullOrEmpty(userId))
+                        {
+                            if (userId.StartsWith("steam:"))
+                            {
+                                return userId.Replace("steam:", "");
+                            }
+                            return userId;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning($"⚠️ Ошибка получения Steam ID: {ex.Message}");
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Получить ссылку на Steam профиль
+        /// </summary>
+        public string GetPlayerSteamProfileUrl(Player player)
+        {
+            string steamId = GetPlayerSteamID(player);
+            if (string.IsNullOrEmpty(steamId))
+            {
+                steamId = GetSteamIDByName(GetPlayerName(player));
+            }
+
+            if (!string.IsNullOrEmpty(steamId))
+            {
+                // Проверяем, что это валидный Steam ID
+                if (steamId.Length >= 17 && System.Text.RegularExpressions.Regex.IsMatch(steamId, @"^\d+$"))
+                {
+                    return $"https://steamcommunity.com/profiles/{steamId}";
+                }
+                else
+                {
+                    return $"https://steamcommunity.com/profiles/{steamId}";
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Получить Steam ID по имени игрока (запасной способ)
+        /// </summary>
+        private string GetSteamIDByName(string playerName)
+        {
+            try
+            {
+                if (PhotonNetwork.CurrentRoom == null) return null;
+
+                foreach (var kvp in PhotonNetwork.CurrentRoom.Players)
+                {
+                    var player = kvp.Value;
+                    if (player != null && player.NickName == playerName)
+                    {
+                        string userId = player.UserId;
+                        if (!string.IsNullOrEmpty(userId))
+                        {
+                            if (userId.StartsWith("steam:"))
+                                return userId.Replace("steam:", "");
+                            return userId;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Скопировать ссылку на Steam профиль в буфер обмена
+        /// </summary>
+        public void CopySteamProfileToClipboard(Player player)
+        {
+            string url = GetPlayerSteamProfileUrl(player);
+            if (!string.IsNullOrEmpty(url))
+            {
+                GUIUtility.systemCopyBuffer = url;
+                Notification.Info("📋", $"Ссылка скопирована!", NotificationDuration.med);
+                logger.LogInfo($"📋 Скопирована ссылка на профиль {GetPlayerName(player)}: {url}");
+            }
+            else
+            {
+                Notification.Info("❌", "Не удалось получить Steam ID игрока!", NotificationDuration.med);
+                logger.LogWarning($"⚠️ Не удалось получить Steam ID для {GetPlayerName(player)}");
+            }
+        }
+
+        /// <summary>
+        /// Принудительное обновление состояния
+        /// </summary>
+        private void ForceRefreshState()
+        {
+            try
+            {
+                // Обновляем всё на сцене
+                var objects = UnityEngine.Object.FindObjectsOfType<GameObject>();
+                foreach (var obj in objects)
+                {
+                    if (obj != null && obj.activeSelf && obj.GetComponent<PhotonView>() != null)
+                    {
+                        // Сбрасываем триггеры
+                        var colliders = obj.GetComponents<Collider>();
+                        foreach (var collider in colliders)
+                        {
+                            if (collider != null && collider.isTrigger)
+                            {
+                                collider.enabled = false;
+                                StartCoroutine(EnableColliderAfterDelay(collider));
+                            }
+                        }
+                    }
+                }
+                logger.LogInfo("🔄 Сцена обновлена");
+
+                // Сбрасываем время бездействия
+                if (Player.localPlayer != null && Player.localPlayer.data != null)
+                {
+                    Player.localPlayer.data.sinceGrounded = 0f;
+                    Player.localPlayer.data.sinceJump = 0f;
+                }
+
+                // Принудительно вызываем обновление сети
+                PhotonNetwork.SendAllOutgoingCommands();
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning($"⚠️ Ошибка обновления состояния: {ex.Message}");
+            }
+        }
+
+        private IEnumerator EnableColliderAfterDelay(Collider collider)
+        {
+            yield return new WaitForSeconds(0.1f);
+            if (collider != null)
+            {
+                collider.enabled = true;
+            }
+        }
+
     }
+    
 }
