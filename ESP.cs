@@ -36,15 +36,43 @@ namespace ContentWarning
         // ==========================================
         // ===== ЦВЕТА =====
         // ==========================================
-        private static readonly RGBAColor PlayerColor = new RGBAColor(255, 105, 180, 1f);
-        private static readonly RGBAColor MonsterColor = new RGBAColor(255, 0, 0, 1f);
-        private static readonly RGBAColor TriggerColor = new RGBAColor(0, 255, 255, 1f);
-        private static readonly RGBAColor ItemColor = new RGBAColor(255, 255, 0, 1f);
-        private static readonly RGBAColor FlashlightColor = new RGBAColor(255, 230, 120, 1f);
-        private static readonly RGBAColor DefibColor = new RGBAColor(0, 255, 0, 1f);
-        private static readonly RGBAColor ShockStickColor = new RGBAColor(255, 140, 0, 1f);
-        private static readonly RGBAColor VideoCameraColor = new RGBAColor(90, 160, 255, 1f);
-        private static readonly RGBAColor RescueHookColor = new RGBAColor(90, 160, 255, 1f);
+        // ==========================================
+        // ===== НАСТРОЙКИ ЦВЕТОВ =====
+        // ==========================================
+        // ==========================================
+        // ===== ЦВЕТА (теперь публичные и изменяемые) =====
+        // ==========================================
+        public static RGBAColor PlayerColor = new RGBAColor(255, 105, 180, 1f);
+        public static RGBAColor MonsterColor = new RGBAColor(255, 0, 0, 1f);
+        public static RGBAColor TriggerColor = new RGBAColor(0, 255, 255, 1f);
+        public static RGBAColor ItemColor = new RGBAColor(255, 255, 0, 1f);
+        public static RGBAColor FlashlightColor = new RGBAColor(255, 230, 120, 1f);
+        public static RGBAColor DefibColor = new RGBAColor(0, 255, 0, 1f);
+        public static RGBAColor ShockStickColor = new RGBAColor(255, 140, 0, 1f);
+        public static RGBAColor VideoCameraColor = new RGBAColor(90, 160, 255, 1f);
+        public static RGBAColor RescueHookColor = new RGBAColor(90, 160, 255, 1f);
+        public static Color CustomAggroColor = new Color(1f, 0.5f, 0f);
+
+        public static Color CustomPlayerColor = new Color(1f, 0.41f, 0.71f);
+        public static Color CustomMonsterColor = Color.red;
+        public static Color CustomItemColor = Color.yellow;
+        public static Color CustomTriggerColor = Color.cyan;
+        public static Color CustomFlashlightColor = new Color(1f, 0.9f, 0.47f);
+        public static Color CustomDefibColor = Color.green;
+        public static Color CustomShockStickColor = new Color(1f, 0.55f, 0f);
+        public static Color CustomVideoCameraColor = new Color(0.35f, 0.63f, 1f);
+        public static Color CustomRescueHookColor = new Color(0.35f, 0.63f, 1f);
+
+        public static void SetAggroColor(Color color) { CustomAggroColor = color; }
+        public static void SetPlayerColor(Color color) { PlayerColor = new RGBAColor(color); }
+        public static void SetMonsterColor(Color color) { MonsterColor = new RGBAColor(color); }
+        public static void SetItemColor(Color color) { ItemColor = new RGBAColor(color); }
+        public static void SetTriggerColor(Color color) { TriggerColor = new RGBAColor(color); }
+        public static void SetFlashlightColor(Color color) { FlashlightColor = new RGBAColor(color); }
+        public static void SetDefibColor(Color color) { DefibColor = new RGBAColor(color); }
+        public static void SetShockStickColor(Color color) { ShockStickColor = new RGBAColor(color); }
+        public static void SetVideoCameraColor(Color color) { VideoCameraColor = new RGBAColor(color); }
+        public static void SetRescueHookColor(Color color) { RescueHookColor = new RGBAColor(color); }
 
         // ==========================================
         // ===== КЭШ =====
@@ -180,7 +208,7 @@ namespace ContentWarning
                 if (!TryProjectToScreen(headPos, out Vector2 screenPos, out float distance)) continue;
 
                 Rect bounds = GetBounds(player.transform.position);
-                Color color = PlayerColor.GetColor();
+                Color color = CustomPlayerColor;
                 string name = GetPlayerName(player);
 
                 if (ShowPlayerBox) DrawBox(bounds, color);
@@ -468,7 +496,7 @@ namespace ContentWarning
                 if (!TryProjectToScreen(worldPos, out Vector2 screenPos, out float distance)) continue;
 
                 string label = $"Trigger [{distance:F1}m]";
-                DrawStyledLabel(screenPos, label, TriggerColor.GetColor());
+                DrawStyledLabel(screenPos, label, CustomTriggerColor);
             }
         }
 
@@ -485,14 +513,14 @@ namespace ContentWarning
 
                 string itemName = CleanName(item.name);
                 string label = $"{itemName} [{distance:F1}m]";
-                DrawStyledLabel(screenPos, label, ItemColor.GetColor());
+                DrawStyledLabel(screenPos, label, CustomItemColor);
             }
 
-            DrawTypedGroup(flashlights, "Flashlight", FlashlightColor);
-            DrawTypedGroup(defibs, "Defibrillator", DefibColor);
-            DrawTypedGroup(shockSticks, "Shock Stick", ShockStickColor);
-            DrawTypedGroup(videoCameras, "Video Camera", VideoCameraColor);
-            DrawTypedGroup(rescueHooks, "Rescue Hook", RescueHookColor);
+            DrawTypedGroup(flashlights, "Flashlight", CustomFlashlightColor);
+            DrawTypedGroup(defibs, "Defibrillator", CustomDefibColor);
+            DrawTypedGroup(shockSticks, "Shock Stick", CustomShockStickColor);
+            DrawTypedGroup(videoCameras, "Video Camera", CustomVideoCameraColor);
+            DrawTypedGroup(rescueHooks, "Rescue Hook", CustomRescueHookColor);
         }
 
         private static bool IsSpecialItem(ItemInstance item)
@@ -517,7 +545,7 @@ namespace ContentWarning
             return false;
         }
 
-        private static void DrawTypedGroup<T>(T[] objects, string label, RGBAColor color) where T : MonoBehaviour
+        private static void DrawTypedGroup<T>(T[] objects, string label, Color color) where T : MonoBehaviour
         {
             if (objects == null) return;
 
@@ -527,14 +555,14 @@ namespace ContentWarning
                 if (!TryProjectToScreen(obj.transform.position, out Vector2 screenPos, out float distance)) continue;
 
                 string fullLabel = $"{label} [{distance:F1}m]";
-                DrawStyledLabel(screenPos, fullLabel, color.GetColor());
+                DrawStyledLabel(screenPos, fullLabel, color);
             }
         }
 
         // ==========================================
         // ===== РИСОВАНИЕ =====
         // ==========================================
-        private static void DrawBox(Rect rect, Color color, float thickness = 1.5f)
+        public static void DrawBox(Rect rect, Color color, float thickness = 1.5f)
         {
             Color oldColor = GUI.color;
             GUI.color = color;
@@ -547,7 +575,7 @@ namespace ContentWarning
             GUI.color = oldColor;
         }
 
-        private static void DrawCornerBox(Rect rect, Color color, float thickness = 2f, float length = 10f)
+        public static void DrawCornerBox(Rect rect, Color color, float thickness = 2f, float length = 10f)
         {
             Color oldColor = GUI.color;
             GUI.color = color;
@@ -670,7 +698,9 @@ namespace ContentWarning
             DrawLine(rightLegPos, rightFootPos, color, thickness);
         }
 
-        private static void DrawLine(Vector2 from, Vector2 to, Color color, float thickness = 1f)
+
+
+        public static void DrawLine(Vector2 from, Vector2 to, Color color, float thickness = 1f)
         {
             Color oldColor = GUI.color;
             GUI.color = color;
@@ -711,7 +741,7 @@ namespace ContentWarning
         // ==========================================
         private static Color GetMonsterColor(Bot bot)
         {
-            if (bot == null) return Color.red;
+            if (bot == null) return CustomMonsterColor;
 
             try
             {
@@ -722,11 +752,11 @@ namespace ContentWarning
                 else if (bot.suspicionValue > 0.5f)
                     return Color.yellow;
                 else
-                    return Color.red;
+                    return CustomMonsterColor; // вместо MonsterColor.GetColor()
             }
             catch
             {
-                return Color.red;
+                return CustomMonsterColor;
             }
         }
 

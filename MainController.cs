@@ -23,7 +23,7 @@ namespace ContentWarning
         public Rect MenuRect = new Rect(400, 200, 200, 260);
 
         public bool ShowEspMenu;
-        public Rect EspMenuRect = new Rect(605, 200, 250, 250);
+        private Rect EspMenuRect = new Rect(100, 100, 750, 450);
 
         public bool ShowGameMenu;
         public Rect GameMenuRect = new Rect(400, 200, 350, 335);
@@ -163,6 +163,76 @@ namespace ContentWarning
         private Vector2 rayInspectScrollPos = Vector2.zero;
         private string[] rayModeNames = new string[] { "Duplicate", "Delete", "Teleport", "Kill", "Inspect", "Freeze", "Spawn", "Grab" };
         private string[] rayModeIcons = new string[] { "📄", "🗑️", "🌀", "💀", "🔍", "🧊", "✨", "✋" };
+
+
+        // ==========================================
+        // ===== НАСТРОЙКИ ПОЗИЦИЙ ESP =====
+        // ==========================================
+        private enum ESPLabelPosition
+        {
+            TopCenter,
+            TopLeft,
+            TopRight,
+            BottomCenter,
+            BottomLeft,
+            BottomRight,
+            CenterLeft,
+            CenterRight,
+            Custom
+        }
+
+        // Текущие позиции для каждого типа
+        private ESPLabelPosition playerLabelPosition = ESPLabelPosition.TopCenter;
+        private ESPLabelPosition monsterLabelPosition = ESPLabelPosition.TopCenter;
+        private ESPLabelPosition itemLabelPosition = ESPLabelPosition.TopCenter;
+
+        // Для режима Custom (смещение)
+        private Vector2 playerCustomOffset = new Vector2(0, -20);
+        private Vector2 monsterCustomOffset = new Vector2(0, -20);
+        private Vector2 itemCustomOffset = new Vector2(0, -20);
+
+        // Для перетаскивания
+        private bool isDragging = false;
+        private string draggingType = "";
+        private Vector2 dragStartMouse;
+        private Vector2 dragStartOffset;
+        private Vector2 lastMousePosition;
+        private bool showDragHint = false;
+        private float dragHintTimer = 0f;
+
+        // Настройки позиций для каждого типа отдельно
+        private Dictionary<string, ESPLabelPosition> labelPositions = new Dictionary<string, ESPLabelPosition>();
+        private Dictionary<string, Vector2> customOffsets = new Dictionary<string, Vector2>();
+
+        // Цвета ESP (те же названия что и в ESPRenderer)
+        public Color espPlayerColor = new Color(1f, 0.41f, 0.71f);
+        public Color espMonsterColor = Color.red;
+        public Color espItemColor = Color.yellow;
+        public Color espTriggerColor = Color.cyan;
+        public Color espFlashlightColor = new Color(1f, 0.9f, 0.47f);
+        public Color espDefibColor = Color.green;
+        public Color espShockStickColor = new Color(1f, 0.55f, 0f);
+        public Color espVideoCameraColor = new Color(0.35f, 0.63f, 1f);
+        public Color espRescueHookColor = new Color(0.35f, 0.63f, 1f);
+        public Color espAggroColor = new Color(1f, 0.5f, 0f);
+
+        // Для выбора цвета
+        private Color selectedColor = Color.white;
+        private string selectedColorTarget = "";
+        private bool showColorPicker = false;
+
+        private void SyncESPColors()
+        {
+            ESPRenderer.SetPlayerColor(espPlayerColor);
+            ESPRenderer.SetMonsterColor(espMonsterColor);
+            ESPRenderer.SetItemColor(espItemColor);
+            ESPRenderer.SetTriggerColor(espTriggerColor);
+            ESPRenderer.SetFlashlightColor(espFlashlightColor);
+            ESPRenderer.SetDefibColor(espDefibColor);
+            ESPRenderer.SetShockStickColor(espShockStickColor);
+            ESPRenderer.SetVideoCameraColor(espVideoCameraColor);
+            ESPRenderer.SetRescueHookColor(espRescueHookColor);
+        }
 
         private string[] monsterList = new string[]
         {
@@ -1247,70 +1317,155 @@ namespace ContentWarning
         }
 
 
+        private int espSelectedTab = 0;
+        private static readonly string[] espTabNames = { "Players", "Monsters", "Items", "Settings" };
+        // Увеличь размер окна, чтобы влезло превью (подбери под себя)
+
+
         private void EspWindow(int windowID)
         {
-            UITheme.SectionLabel("Main Toggles");
+            // ===== УВЕЛИЧИВАЕМ РАЗМЕР ОКНА =====
+            EspMenuRect.width = 750;
+            EspMenuRect.height = 550;
 
             GUILayout.BeginHorizontal();
-            bool newPlayers = UITheme.DrawToggleButton("Players", espPlayers, 28f);
+
+            // =============================================
+            // ===== ЛЕВАЯ ПАНЕЛЬ: Вкладки и Настройки =====
+            // =============================================
+            GUILayout.BeginVertical(GUILayout.Width(380));
+
+            // 1. Вкладки
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < espTabNames.Length; i++)
+            {
+                bool isActive = espSelectedTab == i;
+                // Используем обычный GUILayout.Button вместо DrawSidebarTab
+                GUI.color = isActive ? UITheme.Accent : Color.gray;
+                if (GUILayout.Button(espTabNames[i], GUILayout.Height(30f), GUILayout.Width(80f)))
+                {
+                    espSelectedTab = i;
+                }
+                GUI.color = Color.white;
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(5);
+
+            // 2. Контент активной вкладки
+            switch (espSelectedTab)
+            {
+                case 0: DrawEspPlayersTab(); break;
+                case 1: DrawEspMonstersTab(); break;
+                case 2: DrawEspItemsTab(); break;
+                case 3: DrawEspSettingsTab(); break;
+            }
+
+            GUILayout.EndVertical();
+
+            // =============================================
+            // ===== ПРАВАЯ ПАНЕЛЬ: Окно предпросмотра =====
+            // =============================================
+            GUILayout.BeginVertical("box", GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+            Rect previewRect = DrawLivePreview(espSelectedTab);
+            GUILayout.EndVertical();
+
+            GUILayout.EndHorizontal();
+
+            // =============================================
+            // ===== ОБРАБОТКА ПЕРЕТАСКИВАНИЯ =====
+            // =============================================
+            HandleDragging(previewRect);
+
+            GUI.DragWindow();
+        }
+
+        // ============================================================
+        // ===== ВКЛАДКА ИГРОКИ =====
+        // ============================================================
+        private void DrawEspPlayersTab()
+        {
+            UITheme.SectionLabel("👤 Players ESP");
+
+            bool newPlayers = UITheme.DrawToggleButton("Enable Players ESP", espPlayers, 28f);
             if (newPlayers != espPlayers) { espPlayers = newPlayers; SyncESPSettings(); }
 
-            bool newMonsters = UITheme.DrawToggleButton("Monsters", espMonsters, 28f);
+            if (!espPlayers) return;
+
+            UITheme.Divider(5f);
+
+            bool newNames = UITheme.DrawToggleButton("Show Names", espPlayerNames, 25f);
+            if (newNames != espPlayerNames) { espPlayerNames = newNames; SyncESPSettings(); }
+
+            bool newDist = UITheme.DrawToggleButton("Show Distance", espPlayerDistance, 25f);
+            if (newDist != espPlayerDistance) { espPlayerDistance = newDist; SyncESPSettings(); }
+        }
+
+        // ============================================================
+        // ===== ВКЛАДКА МОНСТРЫ =====
+        // ============================================================
+        private void DrawEspMonstersTab()
+        {
+            UITheme.SectionLabel("👹 Monsters ESP");
+
+            bool newMonsters = UITheme.DrawToggleButton("Enable Monsters ESP", espMonsters, 28f);
             if (newMonsters != espMonsters) { espMonsters = newMonsters; SyncESPSettings(); }
 
-            bool newItems = UITheme.DrawToggleButton("Items", espItems, 28f);
-            if (newItems != espItems) { espItems = newItems; SyncESPSettings(); }
+            if (!espMonsters) return;
+
+            UITheme.Divider(5f);
+
+            // === ТИПЫ БОКСОВ ===
+            GUILayout.BeginHorizontal();
+            bool newBox = UITheme.DrawToggleButton("Full Box", espMonsterBox, 25f);
+            if (newBox != espMonsterBox) { espMonsterBox = newBox; espMonsterCornerBox = false; SyncESPSettings(); }
+
+            bool newCorner = UITheme.DrawToggleButton("Corner Box", espMonsterCornerBox, 25f);
+            if (newCorner != espMonsterCornerBox) { espMonsterCornerBox = newCorner; espMonsterBox = false; SyncESPSettings(); }
             GUILayout.EndHorizontal();
 
-            UITheme.Divider(10f);
+            bool newNames = UITheme.DrawToggleButton("Names", espMonsterNames, 25f);
+            if (newNames != espMonsterNames) { espMonsterNames = newNames; SyncESPSettings(); }
 
-            UITheme.SectionLabel("Player ESP Settings");
+            bool newDist = UITheme.DrawToggleButton("Distance", espMonsterDistance, 25f);
+            if (newDist != espMonsterDistance) { espMonsterDistance = newDist; SyncESPSettings(); }
 
-            GUILayout.BeginHorizontal();
-            bool newPlayerNames = UITheme.DrawToggleButton("Names", espPlayerNames, 25f);
-            if (newPlayerNames != espPlayerNames) { espPlayerNames = newPlayerNames; SyncESPSettings(); }
+            bool newTracers = UITheme.DrawToggleButton("Tracers", espMonsterTracers, 25f);
+            if (newTracers != espMonsterTracers) { espMonsterTracers = newTracers; SyncESPSettings(); }
 
-            bool newPlayerDistance = UITheme.DrawToggleButton("Distance", espPlayerDistance, 25f);
-            if (newPlayerDistance != espPlayerDistance) { espPlayerDistance = newPlayerDistance; SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(10f);
-
-            UITheme.SectionLabel("Monster ESP Settings");
-
-            GUILayout.BeginHorizontal();
-            bool newMonsterBox = UITheme.DrawToggleButton("Box", espMonsterBox, 25f);
-            if (newMonsterBox != espMonsterBox) { espMonsterBox = newMonsterBox; SyncESPSettings(); }
-
-            bool newMonsterCorner = UITheme.DrawToggleButton("Corner", espMonsterCornerBox, 25f);
-            if (newMonsterCorner != espMonsterCornerBox) { espMonsterCornerBox = newMonsterCorner; SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            bool newMonsterNames = UITheme.DrawToggleButton("Names", espMonsterNames, 25f);
-            if (newMonsterNames != espMonsterNames) { espMonsterNames = newMonsterNames; SyncESPSettings(); }
-
-            bool newMonsterDistance = UITheme.DrawToggleButton("Distance", espMonsterDistance, 25f);
-            if (newMonsterDistance != espMonsterDistance) { espMonsterDistance = newMonsterDistance; SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            bool newMonsterTracers = UITheme.DrawToggleButton("Tracers", espMonsterTracers, 25f);
-            if (newMonsterTracers != espMonsterTracers) { espMonsterTracers = newMonsterTracers; SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            bool newAggro = UITheme.DrawToggleButton("Aggro Info", espAggro, 25f);
+            bool newAggro = UITheme.DrawToggleButton("Aggro Status", espAggro, 25f);
             if (newAggro != espAggro) { espAggro = newAggro; SyncESPSettings(); }
-            GUILayout.EndHorizontal();
+        }
 
-            UITheme.Divider(10f);
+        // ============================================================
+        // ===== ВКЛАДКА ПРЕДМЕТЫ =====
+        // ============================================================
+        private void DrawEspItemsTab()
+        {
+            UITheme.SectionLabel("📦 Items ESP");
 
-            UITheme.SectionLabel("Display Settings");
+            bool newItems = UITheme.DrawToggleButton("Enable Items ESP", espItems, 28f);
+            if (newItems != espItems) { espItems = newItems; SyncESPSettings(); }
 
+            if (!espItems) return;
+
+            UITheme.Divider(5f);
+
+            GUILayout.Label("• Item names and distance are shown", UITheme.Label);
+            GUILayout.Label("• Special items highlighted with colors", UITheme.Label);
+        }
+
+        // ============================================================
+        // ===== ВКЛАДКА НАСТРОЙКИ =====
+        // ============================================================
+        private void DrawEspSettingsTab()
+        {
+            UITheme.SectionLabel("⚙️ Display Settings");
+
+            // === СЛАЙДЕР ДИСТАНЦИИ ===
             GUILayout.BeginHorizontal();
             GUILayout.Label($"Distance: {espMaxDistance:F0}m", UITheme.Label, GUILayout.Width(100));
-            float newDist = GUILayout.HorizontalSlider(espMaxDistance, 150f, 999f, GUILayout.Width(120));
+            float newDist = GUILayout.HorizontalSlider(espMaxDistance, 50f, 999f);
             if (Mathf.Abs(newDist - espMaxDistance) > 0.1f)
             {
                 espMaxDistance = newDist;
@@ -1319,9 +1474,12 @@ namespace ContentWarning
             }
             GUILayout.EndHorizontal();
 
+            GUILayout.Space(5);
+
+            // === СЛАЙДЕР РАЗМЕРА ТЕКСТА ===
             GUILayout.BeginHorizontal();
             GUILayout.Label($"Text Size: {espTextSize}", UITheme.Label, GUILayout.Width(100));
-            int newSize = (int)GUILayout.HorizontalSlider(espTextSize, 8, 20, GUILayout.Width(120));
+            int newSize = (int)GUILayout.HorizontalSlider(espTextSize, 8, 24);
             if (newSize != espTextSize)
             {
                 espTextSize = newSize;
@@ -1332,7 +1490,83 @@ namespace ContentWarning
 
             UITheme.Divider(10f);
 
-            UITheme.SectionLabel("Quick Presets");
+            // ===== НАСТРОЙКИ ЦВЕТОВ =====
+            UITheme.SectionLabel("🎨 Colors");
+
+            // Цвет игроков
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("👤 Players:", UITheme.Label, GUILayout.Width(80));
+            GUI.color = espPlayerColor;
+            if (UITheme.DrawButton(ColorToHex(espPlayerColor), 28f))
+            {
+                selectedColorTarget = "Player";
+                selectedColor = espPlayerColor;
+                showColorPicker = !showColorPicker || selectedColorTarget != "Player";
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            // Цвет монстров
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("👹 Monsters:", UITheme.Label, GUILayout.Width(80));
+            GUI.color = espMonsterColor;
+            if (UITheme.DrawButton(ColorToHex(espMonsterColor), 28f))
+            {
+                selectedColorTarget = "Monster";
+                selectedColor = espMonsterColor;
+                showColorPicker = !showColorPicker || selectedColorTarget != "Monster";
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            // Цвет предметов
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("📦 Items:", UITheme.Label, GUILayout.Width(80));
+            GUI.color = espItemColor;
+            if (UITheme.DrawButton(ColorToHex(espItemColor), 28f))
+            {
+                selectedColorTarget = "Item";
+                selectedColor = espItemColor;
+                showColorPicker = !showColorPicker || selectedColorTarget != "Item";
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            // Цвет агро
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("⚔️ Aggro:", UITheme.Label, GUILayout.Width(80));
+            GUI.color = espAggroColor;
+            if (UITheme.DrawButton(ColorToHex(espAggroColor), 28f))
+            {
+                selectedColorTarget = "Aggro";
+                selectedColor = espAggroColor;
+                showColorPicker = !showColorPicker || selectedColorTarget != "Aggro";
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            // === КНОПКИ УПРАВЛЕНИЯ ===
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("🔄 Reset Colors", 28f))
+            {
+                ResetAllColors();
+            }
+            if (UITheme.DrawButton("🔄 Reset Positions", 28f))
+            {
+                ResetAllPositions();
+            }
+            GUILayout.EndHorizontal();
+
+            // === ЦВЕТОВОЙ ПИКЕР ===
+            if (showColorPicker && !string.IsNullOrEmpty(selectedColorTarget))
+            {
+                DrawColorPickerInline();
+            }
+
+            UITheme.Divider(10f);
+
+            // ===== QUICK PRESETS =====
+            UITheme.SectionLabel("⚡ Quick Presets");
 
             GUILayout.BeginHorizontal();
             if (UITheme.DrawButton("All ON", 28f))
@@ -1380,13 +1614,519 @@ namespace ContentWarning
                 espAggro = false;
                 SyncESPSettings();
             }
+            if (UITheme.DrawButton("Combat", 28f))
+            {
+                espPlayers = true;
+                espMonsters = true;
+                espItems = false;
+                espPlayerNames = true;
+                espPlayerDistance = true;
+                espMonsterBox = false;
+                espMonsterCornerBox = true;
+                espMonsterNames = true;
+                espMonsterDistance = true;
+                espMonsterTracers = true;
+                espAggro = true;
+                SyncESPSettings();
+            }
             GUILayout.EndHorizontal();
-
-            GUI.DragWindow();
         }
 
+        // ============================================================
+        // ===== ПОЗИЦИЯ ЛЕЙБЛОВ =====
+        // ============================================================
+        private ESPLabelPosition DrawPositionSelector(ESPLabelPosition current, string type)
+        {
+            string[] positionNames = Enum.GetNames(typeof(ESPLabelPosition));
+            int currentIndex = (int)current;
+
+            int cols = 3;
+            int rows = Mathf.CeilToInt(positionNames.Length / (float)cols);
+
+            for (int row = 0; row < rows; row++)
+            {
+                GUILayout.BeginHorizontal();
+                for (int col = 0; col < cols; col++)
+                {
+                    int index = row * cols + col;
+                    if (index >= positionNames.Length) break;
+
+                    bool isSelected = currentIndex == index;
+                    string buttonText = positionNames[index];
+
+                    // Укорачиваем для компактности
+                    if (buttonText.Length > 10)
+                        buttonText = buttonText.Replace("Center", "C").Replace("Left", "L").Replace("Right", "R");
+
+                    GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
+                    if (UITheme.DrawButton(buttonText, 24f))
+                    {
+                        ESPLabelPosition newPos = (ESPLabelPosition)index;
+                        if (newPos != ESPLabelPosition.Custom)
+                        {
+                            if (customOffsets.ContainsKey(type))
+                                customOffsets[type] = Vector2.zero;
+                        }
+                        if (labelPositions.ContainsKey(type))
+                            labelPositions[type] = newPos;
+                        GUI.backgroundColor = Color.gray;
+                        return newPos;
+                    }
+                    GUI.backgroundColor = Color.gray;
+                }
+                GUILayout.EndHorizontal();
+            }
+
+            return current;
+        }
+
+        // ============================================================
+        // ===== ПРЕВЬЮ =====
+        // ============================================================
+        private Rect DrawLivePreview(int currentTab)
+        {
+            Rect previewRect = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+            if (previewRect.width <= 0 || previewRect.height <= 0) return previewRect;
+
+            // === ФОН ===
+            GUI.color = new Color(0.08f, 0.07f, 0.12f, 1f);
+            GUI.DrawTexture(previewRect, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            Vector2 center = new Vector2(previewRect.x + previewRect.width / 2, previewRect.y + previewRect.height / 2);
+            float width = 80f, height = 160f;
+            Rect targetRect = new Rect(center.x - width / 2, center.y - height / 2, width, height);
+            Vector2 headPos = new Vector2(center.x, targetRect.y + 10f);
+
+            // === ВКЛАДКА ИГРОКИ ===
+            if (currentTab == 0 && espPlayers)
+            {
+                Color playerColor = espPlayerColor;
+
+                string label = "";
+                if (espPlayerNames) label += "Player123";
+                if (espPlayerDistance) label += " [12m]";
+                if (!string.IsNullOrEmpty(label))
+                {
+                    Vector2 labelPos = GetLabelPosition(headPos, targetRect, playerLabelPosition, playerCustomOffset);
+                    ESPStyle.DrawStyled(labelPos, label, playerColor);
+                }
+            }
+            // === ВКЛАДКА МОНСТРЫ ===
+            else if (currentTab == 1 && espMonsters)
+            {
+                Color monsterColor = espMonsterColor;
+
+                if (espMonsterBox)
+                    ESPRenderer.DrawBox(targetRect, monsterColor, 1.5f);
+                else if (espMonsterCornerBox)
+                    ESPRenderer.DrawCornerBox(targetRect, monsterColor, 1.5f, 12f);
+
+                if (espMonsterTracers)
+                {
+                    Vector2 bottom = new Vector2(previewRect.x + previewRect.width / 2, previewRect.y + previewRect.height);
+                    ESPRenderer.DrawLine(bottom, new Vector2(center.x, targetRect.yMax), monsterColor, 2f);
+                }
+
+                string label = "";
+                if (espMonsterNames) label += "Monster";
+                if (espMonsterDistance) label += " [34m]";
+                if (!string.IsNullOrEmpty(label))
+                {
+                    Vector2 labelPos = GetLabelPosition(headPos, targetRect, monsterLabelPosition, monsterCustomOffset);
+                    ESPStyle.DrawStyled(labelPos, label, monsterColor);
+                }
+
+                if (espAggro)
+                {
+                    Vector2 aggroPos = new Vector2(center.x, targetRect.y + 20f);
+                    ESPStyle.DrawLabel(aggroPos, "⚔️ YOU 5m", espAggroColor, true);
+                }
+            }
+            // === ВКЛАДКА ПРЕДМЕТЫ ===
+            else if (currentTab == 2 && espItems)
+            {
+                Color itemColor = espItemColor;
+                float itemSize = 30f;
+                Rect itemRect = new Rect(center.x - itemSize / 2, targetRect.yMax - itemSize, itemSize, itemSize);
+                ESPRenderer.DrawBox(itemRect, itemColor, 1.5f);
+
+                string label = "Scrap [$45] [5m]";
+                Vector2 itemHead = new Vector2(center.x, itemRect.y);
+                Vector2 labelPos = GetLabelPosition(itemHead, itemRect, itemLabelPosition, itemCustomOffset);
+                ESPStyle.DrawStyled(labelPos, label, itemColor);
+            }
+            // === ВКЛАДКА НАСТРОЙКИ ===
+            else if (currentTab == 3)
+            {
+                GUIStyle previewStyle = new GUIStyle(GUI.skin.label);
+                previewStyle.fontSize = espTextSize;
+                previewStyle.alignment = TextAnchor.MiddleCenter;
+                previewStyle.normal.textColor = Color.yellow;
+                previewStyle.fontStyle = FontStyle.Bold;
+                string text = "Text Size Preview";
+                Vector2 size = previewStyle.CalcSize(new GUIContent(text));
+                Rect textRect = new Rect(center.x - size.x / 2, center.y - size.y / 2, size.x, size.y);
+                GUI.Label(textRect, text, previewStyle);
+            }
+
+            // === ПОДСКАЗКА ===
+            if (currentTab < 3)
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.25f);
+                GUIStyle hintStyle = new GUIStyle(GUI.skin.label);
+                hintStyle.fontSize = 10;
+                hintStyle.alignment = TextAnchor.LowerCenter;
+                string hintText = "🖱️ Drag label → Custom position  |  🔄 Right-click → Reset";
+                GUI.Label(new Rect(previewRect.x, previewRect.yMax - 22, previewRect.width, 20), hintText, hintStyle);
+                GUI.color = Color.white;
+            }
+
+            return previewRect;
+        }
+
+        // ============================================================
+        // ===== ПОЛУЧЕНИЕ ПОЗИЦИИ ЛЕЙБЛА =====
+        // ============================================================
+        private Vector2 GetLabelPosition(Vector2 basePos, Rect targetRect, ESPLabelPosition position, Vector2 customOffset)
+        {
+            float offsetX = 0, offsetY = 0;
+            float labelHeight = 20f;
+            float padding = 6f;
+
+            switch (position)
+            {
+                case ESPLabelPosition.TopCenter:
+                    offsetX = 0;
+                    offsetY = -labelHeight - padding;
+                    break;
+                case ESPLabelPosition.TopLeft:
+                    offsetX = -targetRect.width / 2 - padding;
+                    offsetY = -labelHeight - padding;
+                    break;
+                case ESPLabelPosition.TopRight:
+                    offsetX = targetRect.width / 2 + padding;
+                    offsetY = -labelHeight - padding;
+                    break;
+                case ESPLabelPosition.BottomCenter:
+                    offsetX = 0;
+                    offsetY = targetRect.height / 2 + labelHeight + padding;
+                    break;
+                case ESPLabelPosition.BottomLeft:
+                    offsetX = -targetRect.width / 2 - padding;
+                    offsetY = targetRect.height / 2 + labelHeight + padding;
+                    break;
+                case ESPLabelPosition.BottomRight:
+                    offsetX = targetRect.width / 2 + padding;
+                    offsetY = targetRect.height / 2 + labelHeight + padding;
+                    break;
+                case ESPLabelPosition.CenterLeft:
+                    offsetX = -targetRect.width / 2 - padding;
+                    offsetY = 0;
+                    break;
+                case ESPLabelPosition.CenterRight:
+                    offsetX = targetRect.width / 2 + padding;
+                    offsetY = 0;
+                    break;
+                case ESPLabelPosition.Custom:
+                    return basePos + customOffset;
+            }
+
+            return new Vector2(basePos.x + offsetX, basePos.y + offsetY);
+        }
+
+        // ============================================================
+        // ===== ПЕРЕТАСКИВАНИЕ =====
+        // ============================================================
+        private void HandleDragging(Rect previewRect)
+        {
+            Event e = Event.current;
+            Vector2 mousePos = e.mousePosition;
+
+            if (!previewRect.Contains(mousePos))
+            {
+                if (isDragging)
+                {
+                    isDragging = false;
+                    draggingType = "";
+                }
+                return;
+            }
+
+            string currentType = GetCurrentESPType();
+            if (string.IsNullOrEmpty(currentType))
+            {
+                if (e.type == EventType.MouseDown) return;
+            }
+
+            // === ПРАВАЯ КНОПКА - СБРОС ===
+            if (e.type == EventType.MouseDown && e.button == 1 && !string.IsNullOrEmpty(currentType))
+            {
+                Vector2 center = new Vector2(previewRect.x + previewRect.width / 2, previewRect.y + previewRect.height / 2);
+                float hitRadius = 60f;
+
+                if (Vector2.Distance(mousePos, center) < hitRadius)
+                {
+                    switch (currentType)
+                    {
+                        case "Player":
+                            playerLabelPosition = ESPLabelPosition.TopCenter;
+                            playerCustomOffset = Vector2.zero;
+                            labelPositions["Player"] = ESPLabelPosition.TopCenter;
+                            customOffsets["Player"] = Vector2.zero;
+                            break;
+                        case "Monster":
+                            monsterLabelPosition = ESPLabelPosition.TopCenter;
+                            monsterCustomOffset = Vector2.zero;
+                            labelPositions["Monster"] = ESPLabelPosition.TopCenter;
+                            customOffsets["Monster"] = Vector2.zero;
+                            break;
+                        case "Item":
+                            itemLabelPosition = ESPLabelPosition.TopCenter;
+                            itemCustomOffset = Vector2.zero;
+                            labelPositions["Item"] = ESPLabelPosition.TopCenter;
+                            customOffsets["Item"] = Vector2.zero;
+                            break;
+                    }
+                    Notification.Info("ESP", "🔄 Position reset!", NotificationDuration.sh);
+                    e.Use();
+                    return;
+                }
+            }
+
+            // === ЛЕВАЯ КНОПКА - НАЧАЛО ПЕРЕТАСКИВАНИЯ ===
+            if (e.type == EventType.MouseDown && e.button == 0 && !isDragging && !string.IsNullOrEmpty(currentType))
+            {
+                Vector2 center = new Vector2(previewRect.x + previewRect.width / 2, previewRect.y + previewRect.height / 2);
+                float hitRadius = 60f;
+
+                if (Vector2.Distance(mousePos, center) < hitRadius)
+                {
+                    isDragging = true;
+                    draggingType = currentType;
+                    dragStartMouse = mousePos;
+
+                    switch (currentType)
+                    {
+                        case "Player":
+                            dragStartOffset = playerCustomOffset;
+                            playerLabelPosition = ESPLabelPosition.Custom;
+                            labelPositions["Player"] = ESPLabelPosition.Custom;
+                            break;
+                        case "Monster":
+                            dragStartOffset = monsterCustomOffset;
+                            monsterLabelPosition = ESPLabelPosition.Custom;
+                            labelPositions["Monster"] = ESPLabelPosition.Custom;
+                            break;
+                        case "Item":
+                            dragStartOffset = itemCustomOffset;
+                            itemLabelPosition = ESPLabelPosition.Custom;
+                            labelPositions["Item"] = ESPLabelPosition.Custom;
+                            break;
+                    }
+
+                    e.Use();
+                }
+            }
+
+            // === ПЕРЕТАСКИВАНИЕ ===
+            if (e.type == EventType.MouseDrag && isDragging && draggingType == currentType)
+            {
+                Vector2 delta = mousePos - dragStartMouse;
+                Vector2 newOffset = dragStartOffset + delta;
+
+                switch (currentType)
+                {
+                    case "Player":
+                        playerCustomOffset = newOffset;
+                        customOffsets["Player"] = newOffset;
+                        break;
+                    case "Monster":
+                        monsterCustomOffset = newOffset;
+                        customOffsets["Monster"] = newOffset;
+                        break;
+                    case "Item":
+                        itemCustomOffset = newOffset;
+                        customOffsets["Item"] = newOffset;
+                        break;
+                }
+
+                e.Use();
+            }
+
+            // === ОТПУСКАНИЕ ===
+            if (e.type == EventType.MouseUp && e.button == 0 && isDragging)
+            {
+                isDragging = false;
+                draggingType = "";
+                e.Use();
+            }
+        }
+
+        // ============================================================
+        // ===== ОПРЕДЕЛЕНИЕ ТЕКУЩЕГО ТИПА ESP =====
+        // ============================================================
+        private string GetCurrentESPType()
+        {
+            int currentTab = espSelectedTab;
+
+            if (currentTab == 0 && espPlayers) return "Player";
+            if (currentTab == 1 && espMonsters) return "Monster";
+            if (currentTab == 2 && espItems) return "Item";
+
+            return "";
+        }
+        private void DrawColorPickerInline()
+        {
+            GUILayout.BeginVertical("box");
+
+            UITheme.SectionLabel($"🎨 Editing: {selectedColorTarget}");
+
+            // Отображаем текущий цвет
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Current:", UITheme.Label, GUILayout.Width(60));
+            GUI.color = selectedColor;
+            GUILayout.Box("", GUILayout.Height(25), GUILayout.Width(50));
+            GUI.color = Color.white;
+            GUILayout.Label(ColorToHex(selectedColor), UITheme.Label);
+            GUILayout.EndHorizontal();
+
+            // HSL слайдеры
+            float h, s, v;
+            Color.RGBToHSV(selectedColor, out h, out s, out v);
+
+            GUILayout.Label($"Hue: {h:F2}", UITheme.Label);
+            float newH = GUILayout.HorizontalSlider(h, 0f, 1f, GUILayout.Height(18));
+
+            GUILayout.Label($"Saturation: {s:F2}", UITheme.Label);
+            float newS = GUILayout.HorizontalSlider(s, 0f, 1f, GUILayout.Height(18));
+
+            GUILayout.Label($"Value: {v:F2}", UITheme.Label);
+            float newV = GUILayout.HorizontalSlider(v, 0f, 1f, GUILayout.Height(18));
+
+            if (newH != h || newS != s || newV != v)
+            {
+                selectedColor = Color.HSVToRGB(newH, newS, newV);
+                ApplyColor(selectedColorTarget, selectedColor);
+            }
+
+            UITheme.Divider(5f);
+
+            // Пресеты цветов
+            GUILayout.Label("Presets:", UITheme.Label);
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("🔴", 25f)) ApplyColor(selectedColorTarget, Color.red);
+            if (UITheme.DrawButton("🟢", 25f)) ApplyColor(selectedColorTarget, Color.green);
+            if (UITheme.DrawButton("🔵", 25f)) ApplyColor(selectedColorTarget, Color.blue);
+            if (UITheme.DrawButton("🟡", 25f)) ApplyColor(selectedColorTarget, Color.yellow);
+            if (UITheme.DrawButton("🟣", 25f)) ApplyColor(selectedColorTarget, new Color(0.63f, 0.13f, 0.94f));
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("🩷", 25f)) ApplyColor(selectedColorTarget, new Color(1f, 0.41f, 0.71f));
+            if (UITheme.DrawButton("🧡", 25f)) ApplyColor(selectedColorTarget, new Color(1f, 0.5f, 0f));
+            if (UITheme.DrawButton("🩵", 25f)) ApplyColor(selectedColorTarget, Color.cyan);
+            if (UITheme.DrawButton("🤍", 25f)) ApplyColor(selectedColorTarget, Color.white);
+            GUILayout.EndHorizontal();
+
+            UITheme.Divider(5f);
+
+            if (UITheme.DrawButton("❌ Close Color Picker", 25f))
+            {
+                showColorPicker = false;
+                selectedColorTarget = "";
+            }
+
+            GUILayout.EndVertical();
+        }
+
+        private string ColorToHex(Color color)
+        {
+            return $"#{ColorUtility.ToHtmlStringRGB(color)}";
+        }
+
+        private void ApplyColor(string target, Color color)
+        {
+            switch (target)
+            {
+                case "Player":
+                    espPlayerColor = color;
+                    ESPRenderer.SetPlayerColor(color);
+                    break;
+                case "Monster":
+                    espMonsterColor = color;
+                    ESPRenderer.SetMonsterColor(color);
+                    break;
+                case "Item":
+                    espItemColor = color;
+                    ESPRenderer.SetItemColor(color);
+                    break;
+                case "Aggro":
+                    espAggroColor = color;
+                    ESPRenderer.SetAggroColor(color);
+                    break;
+            }
+            selectedColor = color;
+        }
+
+        private void ResetAllColors()
+        {
+            espPlayerColor = new Color(1f, 0.41f, 0.71f);
+            espMonsterColor = Color.red;
+            espItemColor = Color.yellow;
+            espAggroColor = new Color(1f, 0.5f, 0f);
+
+            ESPRenderer.SetPlayerColor(espPlayerColor);
+            ESPRenderer.SetMonsterColor(espMonsterColor);
+            ESPRenderer.SetItemColor(espItemColor);
+            ESPRenderer.SetAggroColor(espAggroColor);
+
+            showColorPicker = false;
+            selectedColorTarget = "";
+            Notification.Info("Colors", "🔄 Colors reset!", NotificationDuration.sh);
+        }
+
+
+
+       
+        private void ResetAllPositions()
+        {
+            labelPositions["Player"] = ESPLabelPosition.TopCenter;
+            labelPositions["Monster"] = ESPLabelPosition.TopCenter;
+            labelPositions["Item"] = ESPLabelPosition.TopCenter;
+            customOffsets["Player"] = Vector2.zero;
+            customOffsets["Monster"] = Vector2.zero;
+            customOffsets["Item"] = Vector2.zero;
+
+            playerLabelPosition = ESPLabelPosition.TopCenter;
+            monsterLabelPosition = ESPLabelPosition.TopCenter;
+            itemLabelPosition = ESPLabelPosition.TopCenter;
+            playerCustomOffset = Vector2.zero;
+            monsterCustomOffset = Vector2.zero;
+            itemCustomOffset = Vector2.zero;
+
+            logger.LogInfo("🔄 Все позиции ESP сброшены!");
+            Notification.Info("ESP", "🔄 Positions reset!", NotificationDuration.sh);
+        }
+
+
+
+       
+        // ==========================================
+        // ===== ОБРАБОТКА ПОЗИЦИЙ =====
+        // ==========================================
+       
+
+        // ==========================================
+
+        // Добавьте эти методы в ваш класс
+
+
+        public bool espPlayerBox = false; // Добавить рядом с другими esp переменными
         private void SyncESPSettings()
         {
+            ESPRenderer.ShowPlayerBox = espPlayerBox; // Добавить эту строку
             ESPRenderer.ShowPlayerNames = espPlayerNames;
             ESPRenderer.ShowPlayerDistance = espPlayerDistance;
             ESPRenderer.ShowMonsterBox = espMonsterBox;
@@ -1395,6 +2135,8 @@ namespace ContentWarning
             ESPRenderer.ShowMonsterDistance = espMonsterDistance;
             ESPRenderer.ShowMonsterTracers = espMonsterTracers;
             ESPRenderer.ShowAggro = espAggro;
+
+            SyncESPColors();
         }
 
         private void UpdateESPDistance(float distance)
@@ -3207,51 +3949,7 @@ namespace ContentWarning
                 }
             }
             GUILayout.EndVertical();
-
-            UITheme.SectionLabel("Day Manager");
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label($"Current Day: {SurfaceNetworkHandler.RoomStats?.CurrentDay ?? 0}", UITheme.Label);
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-1", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newDay = Mathf.Max(1, SurfaceNetworkHandler.RoomStats.CurrentDay - 1);
-                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
-                    logger.LogInfo($"День уменьшен до: {newDay}");
-                }
-            }
-            if (UITheme.DrawButton("+1", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newDay = SurfaceNetworkHandler.RoomStats.CurrentDay + 1;
-                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
-                    logger.LogInfo($"День увеличен до: {newDay}");
-                }
-            }
-            if (UITheme.DrawButton("+5", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    int newDay = SurfaceNetworkHandler.RoomStats.CurrentDay + 5;
-                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(newDay);
-                    logger.LogInfo($"День увеличен до: {newDay}");
-                }
-            }
-            if (UITheme.DrawButton("Reset", 28f))
-            {
-                if (SurfaceNetworkHandler.RoomStats != null)
-                {
-                    SurfaceNetworkHandler.RoomStats.SetCurrentDay(1);
-                    logger.LogInfo("День сброшен до 1");
-                }
-            }
-            GUILayout.EndHorizontal();
+           
             UITheme.Divider(10f);
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("DISCONNECT ALL PLAYERS", DangerAccent);
@@ -3324,6 +4022,11 @@ namespace ContentWarning
             if (UITheme.DrawButton("+5000", 25f)) AddMoneyToPlayer(5000);
             if (UITheme.DrawButton("+100000", 25f)) AddMoneyToPlayer(100000);
             GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("-1000", 25f)) RemoveMoneyToPlayer(1000);
+            if (UITheme.DrawButton("-5000", 25f)) RemoveMoneyToPlayer(5000);
+            if (UITheme.DrawButton("-100000", 25f)) RemoveMoneyToPlayer(100000);
+            GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
             UITheme.Divider(5f);
@@ -3344,6 +4047,11 @@ namespace ContentWarning
             if (UITheme.DrawButton("+1000", 25f)) AddMetaCoins(1000);
             if (UITheme.DrawButton("+5000", 25f)) AddMetaCoins(5000);
             if (UITheme.DrawButton("+100000", 25f)) AddMetaCoins(100000);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton("-1000", 25f)) RemoveMC(1000);
+            if (UITheme.DrawButton("-5000", 25f)) RemoveMC(5000);
+            if (UITheme.DrawButton("-100000", 25f)) RemoveMC(100000);
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
@@ -4766,7 +5474,59 @@ namespace ContentWarning
                 logger.LogError($"Failed to add Meta Coins: {ex.Message}");
             }
         }
-    
+
+        private void RemoveMoneyToPlayer(int money)
+        {
+            SurfaceNetworkHandler.RoomStats.RemoveMoney(money);
+
+            string moneyText = money >= 0 ? $"-{money}$" : $"{money}$";
+            UserInterface.ShowMoneyNotification("Insightware", moneyText, MoneyCellUI.MoneyCellType.Revenue);
+        }
+
+        private void RemoveMC(int amount)
+        {
+            try
+            {
+                var metaHandler = RetrievableSingleton<MetaProgressionHandler>.Instance;
+                if (metaHandler != null)
+                {
+                    var field = typeof(MetaProgressionHandler).GetField("metaCoins",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (field != null)
+                    {
+                        int currentCoins = (int)field.GetValue(metaHandler);
+                        int newCoins = currentCoins - amount;
+                        field.SetValue(metaHandler, newCoins);
+
+                        var updateMethod = typeof(MetaProgressionHandler).GetMethod("UpdateAndSave",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        if (updateMethod != null)
+                        {
+                            updateMethod.Invoke(metaHandler, null);
+                        }
+                        string moneyText = newCoins >= 0 ? $"-{newCoins}$" : $"{newCoins}$";
+                        Notification.Info("MC", $"-{amount}  mc", NotificationDuration.sh);
+                        logger.LogInfo($"🪙 Remove {amount} Meta Coins (Total: {newCoins})");
+                    }
+                    else
+                    {
+                        logger.LogError("metaCoins field not found!");
+                    }
+                }
+                else
+                {
+                    logger.LogError("MetaProgressionHandler not found!");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"Failed to add Meta Coins: {ex.Message}");
+            }
+        }
+
+
+
         public static string GetPlayerName(Player player)
         {
             if (player == null) return "Unknown";

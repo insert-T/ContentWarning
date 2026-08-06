@@ -11,28 +11,39 @@ namespace ContentWarning
     /// В прежней версии значения вроде (180, 0, 255, 1) передавались в Color напрямую
     /// и обрезались до почти белого — сейчас это исправлено.
     /// </summary>
+    // Добавьте этот класс где-нибудь в проекте
     public class RGBAColor
     {
         public float r, g, b, a;
 
-        public RGBAColor(Color color)
+        public RGBAColor(float r, float g, float b, float a = 1f)
         {
-            r = color.r; g = color.g; b = color.b; a = color.a;
-        }
-
-        /// <param name="r255">Красный, 0-255</param>
-        /// <param name="g255">Зелёный, 0-255</param>
-        /// <param name="b255">Синий, 0-255</param>
-        /// <param name="a">Альфа, 0-1</param>
-        public RGBAColor(float r255, float g255, float b255, float a)
-        {
-            this.r = Mathf.Clamp01(r255 / 255f);
-            this.g = Mathf.Clamp01(g255 / 255f);
-            this.b = Mathf.Clamp01(b255 / 255f);
+            this.r = r / 255f;
+            this.g = g / 255f;
+            this.b = b / 255f;
             this.a = a;
         }
 
-        public Color GetColor() => new Color(r, g, b, a);
+        public RGBAColor(Color color)
+        {
+            this.r = color.r;
+            this.g = color.g;
+            this.b = color.b;
+            this.a = color.a;
+        }
+
+        public Color GetColor()
+        {
+            return new Color(r, g, b, a);
+        }
+
+        public void SetColor(Color color)
+        {
+            r = color.r;
+            g = color.g;
+            b = color.b;
+            a = color.a;
+        }
     }
 
     public static class VisualUtil
