@@ -158,5 +158,8 @@ namespace ContentWarning
             Scene scene = SceneManager.GetSceneByName(sceneName);
             return scene.IsValid() && scene.isLoaded;
         }
+
+
+
     }
 }

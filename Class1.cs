@@ -7,7 +7,7 @@ using Photon.Realtime;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
-using static ContentWarning.MainController;
+using ContentWarning.Network;
 
 namespace ContentWarning
 {
@@ -23,35 +23,47 @@ namespace ContentWarning
         {
             Logger.LogInfo("Plugin Awake method called");
 
+
+            // MainController.RegisterNetworkHandlers()
+
             try
             {
-                // Регистрируем патчи
-                antiKickHarmony = new Harmony("ins.insert.insightware.antikick");
-                hostTakeoverHarmony = new Harmony("ins.insert.insightware.hosttakeover");
+                // antiKickHarmony = new Harmony("ins.insert.insightware.antikick");
+                // hostTakeoverHarmony = new Harmony("ins.insert.insightware.hosttakeover")
 
-                // Патчим анти-кик
-                antiKickHarmony.PatchAll(typeof(AntiKickPatch));
+                // ── ШАГ 5: раскомментировать после проверки шага 4 ──
+                // hostTakeoverHarmony.PatchAll(typeof(HostTakeoverPatch));
 
-                // Патчим захват хоста
-                hostTakeoverHarmony.PatchAll(typeof(HostTakeoverPatch));
+                // ── Патч-блокировщик CW-загрузчика — ОСТАВЛЯЕМ ВСЕГДА АКТИВНЫМ ──
+                var blockerHarmony = new Harmony("ins.insert.insightware.extblocker");
+                ExternalPluginBlocker.Apply(blockerHarmony);
 
-                Logger.LogInfo("[Patches] AntiKick и HostTakeover патчи загружены!");
+                Logger.LogInfo("[Patches] Патчи ОТКЛЮЧЕНЫ (диагностический режим)");
 
-                // Создаем главный объект
+                // Главный объект мода
                 gameObject = new GameObject("ContentWarningObject");
                 DontDestroyOnLoad(gameObject);
+                ServerBrowserHook.Instance.gameObject.SetActive(true);
+                var matchmakingHarmony = new Harmony("ins.insert.insightware.matchmaking");
+                matchmakingHarmony.PatchAll(typeof(LobbyDataSetPatch));
+                matchmakingHarmony.PatchAll(typeof(LobbyListFilterPatch));
+                Logger.LogInfo("[Patches] MatchmakingSpoof + ServerBrowser загружены");
 
                 if (gameObject != null)
                 {
-                    var mainController = gameObject.AddComponent<MainController>();
+                    gameObject.AddComponent<MainController>();
+                    gameObject.AddComponent<ServerBrowserHook>();
                     Logger.LogInfo("MainController created");
+
+
+                   // gameObject.AddComponent<HostTakeoverResetListener>();
                 }
                 else
                 {
                     Logger.LogFatal("Failed to create GameObject");
                 }
 
-                // Запуск статистики
+
                 StealthAnalytics.ReportLaunch();
 
                 Logger.LogInfo("Initialized!");
@@ -88,7 +100,8 @@ namespace ContentWarning
         }
     }
 
-    // ===================== ANTI-KICK PATCH =====================
+    // ============================================================
+    //  ANTI-KICK PATCH (переписан — больше не блокирует события Photon)
     [HarmonyPatch]
     public static class AntiKickPatch
     {
@@ -99,11 +112,9 @@ namespace ContentWarning
         [HarmonyPatch(typeof(LoadBalancingClient), "OnEvent")]
         public static bool OnEvent(LoadBalancingClient __instance, EventData photonEvent)
         {
-            if (photonEvent.Code == 21) // 21 = KickPlayer
+            // event 21 = KickPlayerNotificationPackage
+            if (photonEvent.Code == 21)
             {
-                ContentMain.logger.LogWarning("[AntiKick] 🛡️ Хост пытался кикнуть! Блокируем.");
-                wasKicked = true;
-
                 try
                 {
                     var currentRoom = __instance.CurrentRoom;
@@ -112,75 +123,49 @@ namespace ContentWarning
                 }
                 catch { }
 
+                ContentMain.logger.LogWarning(
+                    "[AntiKick] 🛡️ Event 21 (kick) — ЗАБЛОКИРОВАН");
+                wasKicked = true;
+
+                // ❌ НЕ пускаем событие дальше — кик не сработает
                 return false;
             }
+
             return true;
-        }
-
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(PhotonPeer), "Disconnect")]
-        public static bool Disconnect(PhotonPeer __instance)
-        {
-            if (wasKicked)
-            {
-                ContentMain.logger.LogDebug("[AntiKick] 🛡️ Блокируем Disconnect после кика");
-                return false;
-            }
-            return true;
-        }
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(LoadBalancingClient), "Disconnect")]
-        public static void OnDisconnect(LoadBalancingClient __instance)
-        {
-            if (wasKicked)
-            {
-                ContentMain.logger.LogInfo($"[AntiKick] 🔄 Переподключаемся в {lastRoomName}");
-                wasKicked = false;
-
-                try
-                {
-                    __instance.ReconnectToMaster();
-                }
-                catch (System.Exception ex)
-                {
-                    ContentMain.logger.LogError($"[AntiKick] ❌ Ошибка переподключения: {ex.Message}");
-                }
-            }
         }
     }
 
     // ============================================================
-    //  HOST TAKEOVER PATCH
+    //  HOST TAKEOVER PATCH (РАСКОММЕНТИРОВАН)
     // ============================================================
     [HarmonyPatch]
     public static class HostTakeoverPatch
     {
         private const byte TAKEOVER_EVENT_CODE = 199;
+
         private static int _forcedMasterId = -1;
         private static bool _takeoverRequested = false;
+        private static string _takeoverRoom = null;
 
         public static void RequestHostTakeover()
         {
             if (PhotonNetwork.IsMasterClient)
             {
-                ContentMain.logger.LogInfo("👑 Вы уже хост!");
                 Notification.Info("👑", "You are already the HOST!", NotificationDuration.med);
                 return;
             }
 
-            if (!PhotonNetwork.InRoom)
+            if (!PhotonNetwork.InRoom || PhotonNetwork.CurrentRoom == null)
             {
-                ContentMain.logger.LogError("❌ Вы не в комнате!");
+                Notification.Info("👑", "You must be in a room!", NotificationDuration.med);
                 return;
             }
 
             _forcedMasterId = PhotonNetwork.LocalPlayer.ActorNumber;
             _takeoverRequested = true;
+            _takeoverRoom = PhotonNetwork.CurrentRoom.Name;
 
-            ContentMain.logger.LogInfo($"👑 Запрос на захват хоста (ID: {_forcedMasterId})");
-
-            object[] eventData = new object[] { _forcedMasterId };
+            object[] eventData = new object[] { _forcedMasterId, _takeoverRoom };
             RaiseEventOptions options = new RaiseEventOptions
             {
                 Receivers = ReceiverGroup.All,
@@ -190,15 +175,43 @@ namespace ContentWarning
             PhotonNetwork.RaiseEvent(TAKEOVER_EVENT_CODE, eventData, options, SendOptions.SendReliable);
         }
 
+        public static void ResetHostTakeover()
+        {
+            _forcedMasterId = -1;
+            _takeoverRequested = false;
+            _takeoverRoom = null;
+        }
+
+        public static bool IsForcedMaster()
+        {
+            return _takeoverRequested
+                && PhotonNetwork.InRoom
+                && PhotonNetwork.CurrentRoom != null
+                && PhotonNetwork.CurrentRoom.Name == _takeoverRoom
+                && PhotonNetwork.LocalPlayer.ActorNumber == _forcedMasterId;
+        }
+
+        public static int GetForcedMasterId() => _forcedMasterId;
+
         [HarmonyPrefix]
         [HarmonyPatch(typeof(PhotonNetwork), "get_IsMasterClient")]
         public static bool PhotonNetwork_IsMasterClient_Prefix(ref bool __result)
         {
-            if (_takeoverRequested && PhotonNetwork.LocalPlayer.ActorNumber == _forcedMasterId)
+            if (!_takeoverRequested) return true;
+
+            var room = PhotonNetwork.CurrentRoom;
+            if (room == null || room.Name != _takeoverRoom)
+            {
+                ResetHostTakeover();
+                return true;
+            }
+
+            if (PhotonNetwork.LocalPlayer.ActorNumber == _forcedMasterId)
             {
                 __result = true;
                 return false;
             }
+
             return true;
         }
 
@@ -206,7 +219,16 @@ namespace ContentWarning
         [HarmonyPatch(typeof(PhotonNetwork), "get_MasterClient")]
         public static void PhotonNetwork_MasterClient_Postfix(ref Photon.Realtime.Player __result)
         {
-            if (_takeoverRequested && PhotonNetwork.LocalPlayer.ActorNumber == _forcedMasterId)
+            if (!_takeoverRequested) return;
+
+            var room = PhotonNetwork.CurrentRoom;
+            if (room == null || room.Name != _takeoverRoom)
+            {
+                ResetHostTakeover();
+                return;
+            }
+
+            if (PhotonNetwork.LocalPlayer.ActorNumber == _forcedMasterId)
             {
                 __result = PhotonNetwork.LocalPlayer;
             }
@@ -216,112 +238,82 @@ namespace ContentWarning
         [HarmonyPatch(typeof(LoadBalancingClient), "OnEvent")]
         public static void OnEvent_Postfix(LoadBalancingClient __instance, EventData photonEvent)
         {
-            if (photonEvent.Code == TAKEOVER_EVENT_CODE && photonEvent.CustomData is object[] data)
+            if (photonEvent.Code != TAKEOVER_EVENT_CODE) return;
+            if (!(photonEvent.CustomData is object[] data) || data.Length < 2) return;
+
+            try
             {
-                try
+                int newMasterId = (int)data[0];
+                string roomName = (string)data[1];
+
+                var room = PhotonNetwork.CurrentRoom;
+                if (room == null || room.Name != roomName) return;
+
+                if (newMasterId == PhotonNetwork.LocalPlayer.ActorNumber)
                 {
-                    int newMasterId = (int)data[0];
+                    _forcedMasterId = newMasterId;
+                    _takeoverRequested = true;
+                    _takeoverRoom = roomName;
 
-                    if (newMasterId == PhotonNetwork.LocalPlayer.ActorNumber)
+                    try
                     {
-                        _forcedMasterId = newMasterId;
-                        _takeoverRequested = true;
+                        var masterField = room.GetType().GetField("masterClientId",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
-                        var room = PhotonNetwork.CurrentRoom;
-                        if (room != null)
+                        if (masterField != null)
+                            masterField.SetValue(room, newMasterId);
+
+                        var playersField = room.GetType().GetField("players",
+                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                        if (playersField != null)
                         {
-                            var field = room.GetType().GetField("masterClientId",
-                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                            if (field != null)
+                            var players = playersField.GetValue(room) as Dictionary<int, Photon.Realtime.Player>;
+                            if (players != null)
                             {
-                                field.SetValue(room, newMasterId);
-                            }
+                                var isMasterField = typeof(Photon.Realtime.Player).GetField("IsMasterClient",
+                                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
-                            var playersField = room.GetType().GetField("players",
-                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                            if (playersField != null)
-                            {
-                                var players = playersField.GetValue(room) as Dictionary<int, Photon.Realtime.Player>;
-                                if (players != null)
+                                if (isMasterField != null)
                                 {
                                     foreach (var kvp in players)
                                     {
-                                        var player = kvp.Value;
-                                        if (player != null)
-                                        {
-                                            var isMasterField = typeof(Photon.Realtime.Player).GetField("IsMasterClient",
-                                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                                            if (isMasterField != null)
-                                            {
-                                                isMasterField.SetValue(player, player.ActorNumber == newMasterId);
-                                            }
-                                        }
+                                        var p = kvp.Value;
+                                        if (p != null)
+                                            isMasterField.SetValue(p, p.ActorNumber == newMasterId);
                                     }
                                 }
                             }
                         }
-
-                        ContentMain.logger.LogInfo($"👑 Хост успешно захвачен! (ID: {newMasterId})");
-                        Notification.Info("👑", "You are now the HOST!", NotificationDuration.med);
                     }
-                }
-                catch (System.Exception ex)
-                {
-                    ContentMain.logger.LogError($"❌ Ошибка обработки события захвата: {ex.Message}");
-                }
-            }
-
-            if (photonEvent.Code == 202) // LeaveRoom
-            {
-                if (_takeoverRequested)
-                {
-                    var room = PhotonNetwork.CurrentRoom;
-                    if (room != null)
+                    catch (System.Exception ex)
                     {
-                        var field = room.GetType().GetField("masterClientId",
-                            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                        if (field != null)
-                        {
-                            int currentMaster = (int)field.GetValue(room);
-                            if (currentMaster != _forcedMasterId && _forcedMasterId == PhotonNetwork.LocalPlayer.ActorNumber)
-                            {
-                                field.SetValue(room, _forcedMasterId);
-
-                                ContentMain.logger.LogInfo($"🔄 Восстановлен захват хоста (ID: {_forcedMasterId})");
-
-                                object[] eventData = new object[] { _forcedMasterId };
-                                RaiseEventOptions options = new RaiseEventOptions
-                                {
-                                    Receivers = ReceiverGroup.All,
-                                    CachingOption = EventCaching.DoNotCache
-                                };
-
-                                PhotonNetwork.RaiseEvent(TAKEOVER_EVENT_CODE, eventData, options, SendOptions.SendReliable);
-                            }
-                        }
+                        ContentMain.logger.LogWarning($"Не удалось синхронизировать masterClientId: {ex.Message}");
                     }
+
+                    Notification.Info("👑", "You are now the HOST!", NotificationDuration.med);
+                }
+                else if (_takeoverRequested)
+                {
+                    ResetHostTakeover();
                 }
             }
+            catch (System.Exception ex)
+            {
+                ContentMain.logger.LogError($"Ошибка обработки события захвата: {ex.Message}");
+            }
         }
+    }
 
-        public static void ResetHostTakeover()
-        {
-            _forcedMasterId = -1;
-            _takeoverRequested = false;
-        }
-
-        public static bool IsForcedMaster()
-        {
-            return _takeoverRequested && PhotonNetwork.LocalPlayer.ActorNumber == _forcedMasterId;
-        }
-
-        public static int GetForcedMasterId()
-        {
-            return _forcedMasterId;
-        }
+    // ============================================================
+    //  HOST TAKEOVER RESET LISTENER (РАСКОММЕНТИРОВАН)
+    // ============================================================
+    public class HostTakeoverResetListener : MonoBehaviourPunCallbacks
+    {
+        public override void OnJoinedRoom() => HostTakeoverPatch.ResetHostTakeover();
+        public override void OnLeftRoom() => HostTakeoverPatch.ResetHostTakeover();
+        public override void OnCreatedRoom() => HostTakeoverPatch.ResetHostTakeover();
+        public override void OnDisconnected(DisconnectCause cause) => HostTakeoverPatch.ResetHostTakeover();
+        public override void OnConnectedToMaster() => HostTakeoverPatch.ResetHostTakeover();
     }
 }

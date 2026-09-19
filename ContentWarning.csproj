@@ -8,7 +8,7 @@
     <OutputType>Library</OutputType>
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>ContentWarning</RootNamespace>
-    <AssemblyName>ContentWarning</AssemblyName>
+    <AssemblyName>InsightCont</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <Deterministic>true</Deterministic>
@@ -69,6 +69,9 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>F:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\PhotonUnityNetworking.Utilities.dll</HintPath>
     </Reference>
+    <Reference Include="Platforms">
+      <HintPath>H:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\Platforms.dll</HintPath>
+    </Reference>
     <Reference Include="Sirenix.Serialization, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
       <HintPath>H:\Steam\steamapps\common\Content Warning\Content Warning_Data\Managed\Sirenix.Serialization.dll</HintPath>
@@ -124,7 +127,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AnalyticsUsers.cs" />
+    <Compile Include="AntiKickShield.cs" />
     <Compile Include="Class1.cs" />
+    <Compile Include="LobbyBrowser.cs" />
+    <Compile Include="ExternalPluginBlocker.cs" />
     <Compile Include="DayController.cs" />
     <Compile Include="DivingBellController.cs" />
     <Compile Include="DuplicateController.cs" />
@@ -132,12 +138,15 @@
     <Compile Include="ESPstyle.cs" />
     <Compile Include="GameObjectManager.cs" />
     <Compile Include="InsightwareMods.cs" />
-    <Compile Include="JoinRandomLobby.cs" />
+    <Compile Include="MainControllerHooks.cs" />
+    <Compile Include="MatchmakingSpoof.cs" />
+    <Compile Include="RuLobbies.cs" />
     <Compile Include="KBInput.cs" />
     <Compile Include="LobbyController.cs" />
     <Compile Include="MainController.cs" />
     <Compile Include="MoneyHack.cs" />
     <Compile Include="NameSpoofer.cs" />
+    <Compile Include="NetworkBridge.cs" />
     <Compile Include="NoClipController.cs" />
     <Compile Include="Notification.cs" />
     <Compile Include="PlayersInfo.cs" />
@@ -147,6 +156,7 @@
     <Compile Include="Render.cs" />
     <Compile Include="RoomDestroy.cs" />
     <Compile Include="SceneInfo.cs" />
+    <Compile Include="ServerBrowserWindow.cs" />
     <Compile Include="SUT2.cs" />
     <Compile Include="TrollFunctions.cs" />
     <Compile Include="UITheme.cs" />
