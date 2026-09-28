@@ -20,8 +20,6 @@ namespace ContentWarning
     {
         public static ManualLogSource logger = BepInEx.Logging.Logger.CreateLogSource("INSERT.CC");
 
-        public bool MenuOpen;
-        public Rect MenuRect = new Rect(400, 200, 200, 260);
 
         public bool ShowEspMenu;
         private Rect EspMenuRect = new Rect(100, 100, 750, 450);
@@ -48,6 +46,29 @@ namespace ContentWarning
         public Rect CrashMenuRect = new Rect(400, 200, 350, 420);
 
 
+        public bool MenuOpen;
+        public Rect MenuRect = new Rect(300, 120, 900, 620);
+
+        private int activeTab = 0;
+        private Vector2 mainScrollPos = Vector2.zero;
+        // Индексы вкладок (для читаемости кода в switch)
+        private const int TAB_SELF = 0;
+        private const int TAB_PLAYERS = 1;
+        private const int TAB_ESP = 2;
+        private const int TAB_SPAWN = 3;
+        private const int TAB_ROOM = 4;
+        private const int TAB_GAME = 5;
+        private const int TAB_RAYCAST = 6;
+        private const int TAB_CRASH = 7;
+        private const int TAB_BROWSER = 8;
+        private const int TAB_COUNT = 9;
+
+        private static readonly string[] mainTabNames =
+{
+    "Self", "Players", "ESP", "Spawn", "Room",
+    "Game", "Raycast", "Crash", "Browser"
+};
+
 
         private bool savedEspState;
         private bool savedSelfState;
@@ -70,34 +91,15 @@ namespace ContentWarning
         private float timeSinceLastUpdate2 = 0f;
         private float updateInterval3 = 1f;
 
-        public bool ShowTrollMenu;
-        public Rect TrollMenuRect = new Rect(400, 200, 400, 550);
-        private Vector2 trollScrollPos = Vector2.zero;
-        private Player selectedTrollTarget = null;
-        private float trollUpdateTimer = 0f;
-        private bool savedTrollState;
-        private string[] trollEmoteNames = new string[] { "Dance4TokTok", "JumpJack", "Handstand", "HalfBackflip", "PushUp", "ThumbsUp", "Peace", "Shrug" };
-        private string[] trollNameSpam = new string[] { "Noob", "LOL", "XD", "Fail", "EZ", "GG", "Hacker", "Cheater" };
-
         public DIFFICULTY selectedDifficulty = DIFFICULTY.medium;
         private string[] difficultyNames = new string[] { "Very Easy", "Easy", "Medium", "Hard", "Very Hard" };
         private int[] difficultyValues = new int[] { 10, 50, 100, 150, 200 };
         public bool rainbowFaceAll = false;
         public float rainbowSpeed = 0.1f;
 
-        public bool ShowVisorMenu;
-        public Rect VisorMenuRect = new Rect(400, 300, 350, 300);
         private float aggroUpdateTimer = 0f;
         private bool aggroForceActive = false;
         private float aggroUpdateCooldown = 0f;
-        private bool savedVisorState;
-
-        private string visorInputText = "";
-        private string selectedVisorPlayerName = "";
-        private Player selectedVisorPlayer = null;
-        private Vector2 visorScrollPos = Vector2.zero;
-        private float visorUpdateTimer = 0f;
-        private string[] visorPresets = new string[] { "X", ":)", ":D", "O_o", "|-(", "<3", "K", "O.o" };
 
         public int selectedLevel = 0;
         private string[] levelNames = new string[] { "🏭 Factory", "⛏️ Mines", "⚓ Harbour" };
@@ -186,6 +188,204 @@ namespace ContentWarning
         // Один раз за сессию — окно не вылезает при каждом возврате в меню
         private static bool _bootCompleted = false;
 
+        private Texture2D brandWatermarkTexture;
+        private GUIStyle brandIWStyle;
+        private GUIStyle brandNameStyle;
+        private GUIStyle brandGameStyle;
+        private void DrawBrandBar()
+        {
+            const float x = 10f;
+            const float y = 10f;
+            const float width = 215f;
+            const float height = 26f;
+
+            if (brandWatermarkTexture == null)
+            {
+                brandWatermarkTexture = CreateWatermarkTexture(
+                    64,
+                    32,
+                    6,
+                    new Color(0.025f, 0.035f, 0.065f, 0.88f),
+                    new Color(0.10f, 0.16f, 0.30f, 0.90f)
+                );
+            }
+
+            GUI.DrawTexture(
+                new Rect(x, y, width, height),
+                brandWatermarkTexture,
+                ScaleMode.StretchToFill,
+                true
+            );
+
+            // IW
+            if (brandIWStyle == null)
+            {
+                brandIWStyle = new GUIStyle(GUI.skin.label)
+                {
+                    alignment = TextAnchor.MiddleCenter,
+                    fontSize = 11,
+                    fontStyle = FontStyle.Bold,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    margin = new RectOffset(0, 0, 0, 0)
+                };
+            }
+
+            GUI.color = new Color(0.48f, 0.20f, 0.78f, 1f);
+
+            GUI.Label(
+                new Rect(x + 7f, y, 25f, height),
+                "IW",
+                brandIWStyle
+            );
+
+            // Insightware
+            if (brandNameStyle == null)
+            {
+                brandNameStyle = new GUIStyle(GUI.skin.label)
+                {
+                    alignment = TextAnchor.MiddleLeft,
+                    fontSize = 11,
+                    fontStyle = FontStyle.Bold,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    margin = new RectOffset(0, 0, 0, 0)
+                };
+            }
+
+            GUI.color = new Color(0.88f, 0.89f, 0.94f, 0.96f);
+
+            GUI.Label(
+                new Rect(x + 37f, y, 67f, height),
+                "Insightware",
+                brandNameStyle
+            );
+
+            // Разделитель
+            GUI.color = new Color(0.22f, 0.29f, 0.43f, 0.85f);
+
+            GUI.DrawTexture(
+                new Rect(x + 108f, y + 8f, 1f, 10f),
+                Texture2D.whiteTexture
+            );
+
+            // ContentWarning
+            if (brandGameStyle == null)
+            {
+                brandGameStyle = new GUIStyle(GUI.skin.label)
+                {
+                    alignment = TextAnchor.MiddleLeft,
+                    fontSize = 9,
+                    fontStyle = FontStyle.Normal,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    margin = new RectOffset(0, 0, 0, 0)
+                };
+            }
+
+            GUI.color = new Color(
+                0.72f,
+                0.76f,
+                0.86f,
+                1.00f
+            );
+
+            GUI.Label(
+                new Rect(x + 118f, y, 90f, height),
+                "ContentWarning",
+                brandGameStyle
+            );
+
+            GUI.color = Color.white;
+        }
+
+        private Texture2D CreateWatermarkTexture(
+            int textureWidth,
+            int textureHeight,
+            int radius,
+            Color background,
+            Color border)
+        {
+            Texture2D texture = new Texture2D(
+                textureWidth,
+                textureHeight,
+                TextureFormat.RGBA32,
+                false
+            );
+
+            texture.wrapMode = TextureWrapMode.Clamp;
+            texture.filterMode = FilterMode.Bilinear;
+
+            Color[] pixels = new Color[
+                textureWidth * textureHeight
+            ];
+
+            for (int py = 0; py < textureHeight; py++)
+            {
+                for (int px = 0; px < textureWidth; px++)
+                {
+                    float left = px;
+                    float right = textureWidth - 1 - px;
+                    float top = py;
+                    float bottom = textureHeight - 1 - py;
+
+                    bool inside =
+                        left >= radius ||
+                        right >= radius ||
+                        top >= radius ||
+                        bottom >= radius;
+
+                    Color pixel = background;
+
+                    if (!inside)
+                    {
+                        float cornerX = left < radius
+                            ? radius - left
+                            : right < radius
+                                ? radius - right
+                                : 0f;
+
+                        float cornerY = top < radius
+                            ? radius - top
+                            : bottom < radius
+                                ? radius - bottom
+                                : 0f;
+
+                        float distance = Mathf.Sqrt(
+                            cornerX * cornerX +
+                            cornerY * cornerY
+                        );
+
+                        if (distance > radius)
+                        {
+                            pixel = Color.clear;
+                        }
+                        else if (distance > radius - 1.2f)
+                        {
+                            pixel = border;
+                        }
+                    }
+
+                    if (pixel.a > 0f)
+                    {
+                        bool edge =
+                            px <= 0 ||
+                            py <= 0 ||
+                            px >= textureWidth - 1 ||
+                            py >= textureHeight - 1;
+
+                        if (edge)
+                            pixel = border;
+                    }
+
+                    pixels[
+                        py * textureWidth + px
+                    ] = pixel;
+                }
+            }
+
+            texture.SetPixels(pixels);
+            texture.Apply();
+
+            return texture;
+        }
 
         public static void RegisterNetworkHandlers()
         {
@@ -457,6 +657,8 @@ namespace ContentWarning
             }
         }
 
+        // ============================================================ // INSIGHWARE MINIMAL WATERMARK // ============================================================ private Texture2D brandWatermarkTexture; private GUIStyle brandIWStyle; private GUIStyle brandNameStyle; private GUIStyle brandGameStyle; private void DrawBrandBar() { const float x = 10f; const float y = 10f; // Минималистичный размер. const float width = 215f; const float height = 26f; // -------------------------------------------------------- // Background // -------------------------------------------------------- if (brandWatermarkTexture == null) { brandWatermarkTexture = CreateWatermarkTexture( 64, 32, 6, new Color(0.025f, 0.035f, 0.065f, 0.88f), new Color(0.10f, 0.16f, 0.30f, 0.90f) ); } GUI.DrawTexture( new Rect(x, y, width, height), brandWatermarkTexture, ScaleMode.StretchToFill, true ); // -------------------------------------------------------- // IW // -------------------------------------------------------- if (brandIWStyle == null) { brandIWStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 11, fontStyle = FontStyle.Bold, padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0) }; } GUI.color = new Color( 0.48f, 0.20f, 0.78f, 1f ); GUI.Label( new Rect( x + 7f, y, 25f, height ), "IW", brandIWStyle ); // -------------------------------------------------------- // Insightware // -------------------------------------------------------- if (brandNameStyle == null) { brandNameStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleLeft, fontSize = 11, fontStyle = FontStyle.Bold, padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0) }; } GUI.color = new Color( 0.88f, 0.89f, 0.94f, 0.96f ); GUI.Label( new Rect( x + 37f, y, 67f, height ), "Insightware", brandNameStyle ); // -------------------------------------------------------- // Separator // -------------------------------------------------------- GUI.color = new Color( 0.22f, 0.29f, 0.43f, 0.85f ); GUI.DrawTexture( new Rect( x + 108f, y + 8f, 1f, 10f ), Texture2D.whiteTexture ); // -------------------------------------------------------- // ContentWarning // -------------------------------------------------------- if (brandGameStyle == null) { brandGameStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleLeft, fontSize = 9, fontStyle = FontStyle.Normal, padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0) }; } GUI.color = new Color( 0.45f, 0.50f, 0.60f, 0.80f ); GUI.Label( new Rect( x + 118f, y, 90f, height ), "ContentWarning", brandGameStyle ); GUI.color = Color.white; } // ============================================================ // Создание минималистичной rounded watermark texture // ============================================================ private Texture2D CreateWatermarkTexture( int textureWidth, int textureHeight, int radius, Color background, Color border) { Texture2D texture = new Texture2D( textureWidth, textureHeight, TextureFormat.RGBA32, false ); texture.wrapMode = TextureWrapMode.Clamp; texture.filterMode = FilterMode.Bilinear; Color[] pixels = new Color[ textureWidth * textureHeight ]; for (int py = 0; py < textureHeight; py++) { for (int px = 0; px < textureWidth; px++) { float left = px; float right = textureWidth - 1 - px; float top = py; float bottom = textureHeight - 1 - py; float distanceX = Mathf.Max( radius - left, 0f, radius - right ); float distanceY = Mathf.Max( radius - top, 0f, radius - bottom ); bool inside = left >= radius || right >= radius || top >= radius || bottom >= radius; Color pixel = background; // Углы rounded rectangle. if (!inside) { float cornerX = left < radius ? radius - left : right < radius ? radius - right : 0f; float cornerY = top < radius ? radius - top : bottom < radius ? radius - bottom : 0f; float distance = Mathf.Sqrt( cornerX * cornerX + cornerY * cornerY ); if (distance > radius) { pixel = Color.clear; } else if (distance > radius - 1.2f) { pixel = border; } } // Тонкая обводка по прямым сторонам. if (pixel.a > 0f) { bool edge = px <= 0 || py <= 0 || px >= textureWidth - 1 || py >= textureHeight - 1; if (edge) pixel = border; } pixels[ py * textureWidth + px ] = pixel; } } texture.SetPixels(pixels); texture.Apply(); return texture; }
+
         private string GetCurrentLevelName()
         {
             if (SurfaceNetworkHandler.RoomStats != null)
@@ -520,17 +722,22 @@ namespace ContentWarning
             GUI.color = prev;
         }
 
-
         private void OnGUI()
         {
             UITheme.EnsureInitialized();
+
+            // Watermark
+            DrawBrandBar();
+
+            // =========================================================
+            // SCENE INFO
+            // =========================================================
 
             if (showSceneInfo)
             {
                 SceneInfo.Update();
 
                 string sceneType = SceneInfo.GetSceneType();
-                string sceneName = SceneInfo.GetSceneName();
                 int buildIndex = SceneInfo.GetSceneBuildIndex();
                 int currentDifficulty = GetCurrentDifficulty1();
                 string difficultyText = GetDifficultyName(currentDifficulty);
@@ -549,21 +756,61 @@ namespace ContentWarning
                 smallStyle.fontStyle = FontStyle.Bold;
 
                 string label = $"{sceneType} [{buildIndex}]";
-                Vector2 size = smallStyle.CalcSize(new GUIContent(label));
-                GUI.Label(new Rect(10, 10, size.x + 20, size.y + 10), label, smallStyle);
 
-                // ===== PHOTON STATUS (рисуем справа от названия сцены) =====
-                DrawPhotonStatus(new Rect(10 + size.x + 15, 10, 400, size.y + 10), smallStyle);
+                Vector2 size = smallStyle.CalcSize(
+                    new GUIContent(label)
+                );
+
+                GUI.Label(
+                    new Rect(
+                        10,
+                        42,
+                        size.x + 20,
+                        size.y + 10
+                    ),
+                    label,
+                    smallStyle
+                );
+
+                DrawPhotonStatus(
+                    new Rect(
+                        10 + size.x + 15,
+                        42,
+                        400,
+                        size.y + 10
+                    ),
+                    smallStyle
+                );
 
                 if (!SceneInfo.IsInMainMenu())
                 {
-                    string diffLabel = $"Difficulty: {difficultyText}";
-                    Vector2 diffSize = smallStyle.CalcSize(new GUIContent(diffLabel));
-                    GUI.Label(new Rect(10, 10 + size.y + 5, diffSize.x + 20, diffSize.y + 10), diffLabel, smallStyle);
+                    string diffLabel =
+                        $"Difficulty: {difficultyText}";
+
+                    Vector2 diffSize =
+                        smallStyle.CalcSize(
+                            new GUIContent(diffLabel)
+                        );
+
+                    GUI.Label(
+                        new Rect(
+                            10,
+                            42 + size.y + 5,
+                            diffSize.x + 20,
+                            diffSize.y + 10
+                        ),
+                        diffLabel,
+                        smallStyle
+                    );
                 }
 
                 GUI.color = Color.white;
             }
+
+            // =========================================================
+            // BOOT WINDOW
+            // =========================================================
+
             if (ShowBootWindow)
             {
                 BootWindowRect = GUILayout.Window(
@@ -571,8 +818,13 @@ namespace ContentWarning
                     BootWindowRect,
                     BootWindow,
                     "Insightware | Запуск",
-                    UITheme.Window());
+                    UITheme.Window()
+                );
             }
+
+            // =========================================================
+            // CONNECTING WINDOW
+            // =========================================================
 
             if (ShowConnectingWindow)
             {
@@ -581,88 +833,77 @@ namespace ContentWarning
                     ConnectingWindowRect,
                     ConnectingWindow,
                     "Подключение к лобби",
-                    UITheme.Window());
+                    UITheme.Window()
+                );
             }
+
+            // =========================================================
+            // MAIN MENU
+            // =========================================================
+
             if (MenuOpen)
             {
-                MenuRect = GUILayout.Window(1, MenuRect, MainWindow, "Insightware | INSERT", UITheme.Window());
+                MenuRect = GUILayout.Window(
+                    1,
+                    MenuRect,
+                    MainWindow,
+                    "Insightware | INSERT",
+                    UITheme.Window()
+                );
             }
 
-            if (ShowTrollMenu)
+            // =========================================================
+            // ESP
+            // =========================================================
+
+            if (
+                espPlayers ||
+                espMonsters ||
+                espItems ||
+                espTriggers ||
+                espAggro
+            )
             {
-                TrollMenuRect = GUILayout.Window(10, TrollMenuRect, TrollWindow, "🎭 Troll Menu | Insightware", UITheme.Window());
+                ESPRenderer.Render(
+                    espPlayers,
+                    espMonsters,
+                    espItems,
+                    espTriggers,
+                    espAggro
+                );
             }
 
-            if (ShowEspMenu)
-            {
-                EspMenuRect = GUILayout.Window(2, EspMenuRect, EspWindow, "ESP | Insightware", UITheme.Window());
-            }
-
-            if (ShowSelfMenu)
-            {
-                SelfMenuRect = GUILayout.Window(3, SelfMenuRect, SelfWindow, "Self | Insightware", UITheme.Window());
-            }
-
-            if (ShowPlayersMenu)
-            {
-                PlayersMenuRect = GUILayout.Window(4, PlayersMenuRect, PlayersWindow, "Players | Insightware", UITheme.Window());
-            }
-
-            if (ShowVisorMenu)
-            {
-                VisorMenuRect = GUILayout.Window(7, VisorMenuRect, VisorWindow, "Visor Control | Insightware", UITheme.Window());
-            }
-
-            if (ShowSpawnMenu)
-            {
-                SpawnMenuRect = GUILayout.Window(5, SpawnMenuRect, SpawnWindow, "Spawn | Insightware", UITheme.Window());
-            }
-
-            if (ShowRoomMenu)
-            {
-                RoomMenuRect = GUILayout.Window(6, RoomMenuRect, RoomWindow, "Room | Insightware", UITheme.Window());
-            }
-
-            if (ShowGameMenu)
-            {
-                GameMenuRect = GUILayout.Window(8, GameMenuRect, GameWindow, "Game Menu | Insightware", UITheme.Window());
-            }
+            // =========================================================
+            // AGGRO MENU
+            // =========================================================
 
             if (ShowAggroMenu)
             {
-                AggroMenuRect = GUILayout.Window(9, AggroMenuRect, AggroWindow, "Aggression Target", UITheme.Window());
+                AggroMenuRect = GUILayout.Window(
+                    9,
+                    AggroMenuRect,
+                    AggroWindow,
+                    "Aggression Target",
+                    UITheme.Window()
+                );
             }
 
-            if (ShowRaycastMenu)
-            {
-                RaycastMenuRect = GUILayout.Window(11, RaycastMenuRect, RaycastToolWindow, " Raycast Tool | Insightware", UITheme.Window());
-            }
-            if (ShowCrashMenu)
-            {
-                CrashMenuRect = GUILayout.Window(12, CrashMenuRect, CrashWindow, " Crash Lobby | Insightware", UITheme.Window());
-            }
+            // =========================================================
+            // FULL PLAYER INFO
+            // =========================================================
+
             if (showFullPlayerInfo)
             {
-                fullPlayerInfoRect = GUILayout.Window(20, fullPlayerInfoRect, FullPlayerInfoWindow, $"{currentFullPlayerName}", UITheme.Window());
-            }
-            if (espPlayers || espMonsters || espItems || espTriggers || espAggro)
-            {
-                ESPRenderer.Render(espPlayers, espMonsters, espItems, espTriggers, espAggro);
-            }
-            if (ShowServerBrowserMenu)
-            {
-                ServerBrowserMenuRect = GUILayout.Window(31, ServerBrowserMenuRect, ServerBrowserWindowGUI, "Server Browser | Insightware", UITheme.Window());
-            }
-            if (ShowConnectingWindow)
-            {
-                ConnectingWindowRect = GUILayout.Window(
-                    99,
-                    ConnectingWindowRect,
-                    ConnectingWindow,
-                    "Подключение к лобби",
-                    UITheme.Window());
+                fullPlayerInfoRect = GUILayout.Window(
+                    20,
+                    fullPlayerInfoRect,
+                    FullPlayerInfoWindow,
+                    currentFullPlayerName,
+                    UITheme.Window()
+                );
             }
         }
+
         private void BootWindow(int windowID)
         {
             UITheme.EnsureInitialized();
@@ -811,7 +1052,7 @@ namespace ContentWarning
 
             GUILayout.EndVertical();
         }
-        private void ServerBrowserWindowGUI(int windowID)
+        private void DrawBrowserTab()
         {
             ServerBrowserHook.DrawWindowContent();
             GUI.DragWindow();
@@ -975,43 +1216,69 @@ namespace ContentWarning
         public Rect ServerBrowserMenuRect = new Rect(600, 200, 560, 600);
         private void MainWindow(int windowID)
         {
-            bool newSelf = UITheme.DrawToggleButton("Self", ShowSelfMenu, 30f);
-            if (newSelf != ShowSelfMenu) ShowSelfMenu = newSelf;
+            // Фиксируем размер окна
+            MenuRect.width = 900f;
+            MenuRect.height = 620f;
 
-            bool newPlayers = UITheme.DrawToggleButton("Players", ShowPlayersMenu, 30f);
-            if (newPlayers != ShowPlayersMenu) ShowPlayersMenu = newPlayers;
+            GUILayout.BeginHorizontal();
 
-            bool newEsp = UITheme.DrawToggleButton("ESP", ShowEspMenu, 30f);
-            if (newEsp != ShowEspMenu) ShowEspMenu = newEsp;
+            // ============================================================
+            //  ЛЕВЫЙ САЙДБАР — навигация
+            // ============================================================
+            GUILayout.BeginVertical(GUILayout.Width(160f));
+            GUILayout.Space(4f);
 
-            bool newTroll = UITheme.DrawToggleButton("Troll", ShowTrollMenu, 30f);
-            if (newTroll != ShowTrollMenu) ShowTrollMenu = newTroll;
-
-            bool newVisor = UITheme.DrawToggleButton("Visor Changer", ShowVisorMenu, 30f);
-            if (newVisor != ShowVisorMenu) ShowVisorMenu = newVisor;
-
-            bool newSpawn = UITheme.DrawToggleButton("Spawn", ShowSpawnMenu, 30f);
-            if (newSpawn != ShowSpawnMenu) ShowSpawnMenu = newSpawn;
-
-            bool newRoom = UITheme.DrawToggleButton("Room", ShowRoomMenu, 30f);
-            if (newRoom != ShowRoomMenu) ShowRoomMenu = newRoom;
-
-            bool newGame = UITheme.DrawToggleButton("Game", ShowGameMenu, 30f);
-            if (newGame != ShowGameMenu) ShowGameMenu = newGame;
-
-            bool newCrash = UITheme.DrawToggleButton("Crash", ShowCrashMenu, 30f);
-            if (newCrash != ShowCrashMenu) ShowCrashMenu = newCrash;
-
-            bool newRaycast = UITheme.DrawToggleButton("Raycast Tool", ShowRaycastMenu, 30f);
-            if (newRaycast != ShowRaycastMenu) ShowRaycastMenu = newRaycast;
-            bool newServerBrowser = UITheme.DrawToggleButton("Server Browser", ShowServerBrowserMenu, 30f);
-            if (newServerBrowser != ShowServerBrowserMenu)
+            for (int i = 0; i < TAB_COUNT; i++)
             {
-                if (newServerBrowser) ServerBrowserHook.OpenInModMenu();
-                else ServerBrowserHook.CloseInModMenu();
-                ShowServerBrowserMenu = newServerBrowser;
+                if (UITheme.DrawSidebarTab(mainTabNames[i], activeTab == i, 34f))
+                {
+                    if (activeTab != i)
+                    {
+                        activeTab = i;
+                        mainScrollPos = Vector2.zero; // сброс скролла при смене вкладки
+                    }
+                }
             }
-            GUI.DragWindow();
+
+            GUILayout.FlexibleSpace();
+
+            // Кнопка закрытия снизу
+            GUILayout.Space(6f);
+            if (UITheme.DrawButton("✕ Закрыть", 28f))
+            {
+                MenuOpen = false;
+                UITheme.NotifyWindowClosed();
+            }
+
+            GUILayout.EndVertical();
+
+            UITheme.Divider(1f);
+
+            // ============================================================
+            //  ПРАВАЯ ПАНЕЛЬ — содержимое активной вкладки
+            // ============================================================
+            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+
+            mainScrollPos = GUILayout.BeginScrollView(mainScrollPos, GUILayout.ExpandHeight(true));
+
+            switch (activeTab)
+            {
+                case TAB_SELF: DrawSelfTab(); break;
+                case TAB_PLAYERS: DrawPlayersTab(); break;
+                case TAB_ESP: DrawEspTab(); break;
+                case TAB_SPAWN: DrawSpawnTab(); break;
+                case TAB_ROOM: DrawRoomTa4b(); break;
+                case TAB_GAME: DrawGameTab(); break;
+                case TAB_RAYCAST: DrawRaycastTab(); break;
+                case TAB_CRASH: DrawCrashTab(); break;
+                case TAB_BROWSER: DrawBrowserTab(); break;
+            }
+
+            GUILayout.EndScrollView();
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
+
+            GUI.DragWindow(new Rect(0, 0, 900, 22)); // таскаем только за заголовок
         }
 
         private void Start()
@@ -1309,7 +1576,7 @@ namespace ContentWarning
         }
 
 
-        private void CrashWindow(int windowID)
+        private void DrawCrashTab()
         {
             UITheme.SectionLabel("⚠️ WARNING!");
             GUI.color = Color.red;
@@ -1650,249 +1917,9 @@ namespace ContentWarning
             Debug.Log("Room destroyed, all players disconnected!");
         }
 
-        private void VisorWindow(int windowID)
-        {
-            UITheme.SectionLabel("Select Player");
+       
 
-            if (Time.time - visorUpdateTimer > 1f)
-            {
-                allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
-                    .Where(p => p != null && !p.ai)
-                    .ToArray();
-                visorUpdateTimer = Time.time;
-            }
-
-            visorScrollPos = GUILayout.BeginScrollView(visorScrollPos, GUILayout.Width(330), GUILayout.Height(120));
-
-            if (allPlayers != null && allPlayers.Length > 0)
-            {
-                foreach (Player player in allPlayers)
-                {
-                    if (player == null) continue;
-
-                    bool isSelected = selectedVisorPlayer == player;
-                    string playerName = VisorController.GetPlayerName(player);
-                    bool isLocal = player == Player.localPlayer;
-                    bool isRainbowEnabled = RainbowFace.IsPlayerRainbowEnabled(player);
-
-                    GUILayout.BeginHorizontal();
-
-                    GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
-
-                    string buttonText = isLocal ? $"{playerName} (YOU)" : playerName;
-                    if (UITheme.DrawButton(buttonText, 25f))
-                    {
-                        selectedVisorPlayer = player;
-                        selectedVisorPlayerName = playerName;
-                        logger.LogInfo($"Selected visor player: {playerName}");
-                    }
-
-                    GUI.backgroundColor = Color.gray;
-
-                    string currentText = VisorController.GetVisorText(player);
-                    GUILayout.Label(isRainbowEnabled ? "*" : currentText, UITheme.Label, GUILayout.Width(40));
-
-                    GUI.color = isRainbowEnabled ? UITheme.ToggleOn : UITheme.TextMuted;
-                    GUILayout.Label(isRainbowEnabled ? "ON" : "OFF", GUILayout.Width(30));
-
-                    GUI.color = Color.white;
-                    GUILayout.EndHorizontal();
-                }
-            }
-            else
-            {
-                GUILayout.Label("No players found", UITheme.Label);
-            }
-
-            GUILayout.EndScrollView();
-
-            if (selectedVisorPlayer != null)
-            {
-                UITheme.Divider(5f);
-
-                GUILayout.Label($"Selected: {selectedVisorPlayerName}", UITheme.Header);
-
-                UITheme.Divider(5f);
-
-                UITheme.SectionLabel("Text Control");
-
-                GUILayout.Label("Enter text (max 3 chars):", UITheme.Label);
-
-                GUILayout.BeginHorizontal();
-
-                visorInputText = GUILayout.TextField(visorInputText, GUILayout.Height(30), GUILayout.Width(120));
-
-                if (UITheme.DrawButton("Apply", 30f))
-                {
-                    if (!string.IsNullOrEmpty(visorInputText))
-                    {
-                        VisorController.SetVisorText(selectedVisorPlayer, visorInputText);
-                        logger.LogInfo($"Set visor text to '{visorInputText}' for {selectedVisorPlayerName}");
-                    }
-                }
-
-                if (UITheme.DrawButton("Clear", 30f))
-                {
-                    visorInputText = "";
-                }
-
-                GUILayout.EndHorizontal();
-
-                GUILayout.Space(5);
-
-                GUILayout.Label("Presets:", UITheme.Label);
-
-                GUILayout.BeginHorizontal();
-
-                foreach (string preset in visorPresets)
-                {
-                    if (UITheme.DrawButton(preset, 25f))
-                    {
-                        VisorController.SetVisorText(selectedVisorPlayer, preset);
-                        visorInputText = preset;
-                        logger.LogInfo($"Set visor text to '{preset}' for {selectedVisorPlayerName}");
-                    }
-                }
-
-                GUILayout.EndHorizontal();
-
-                UITheme.Divider(10f);
-
-                UITheme.SectionLabel("Rainbow Face");
-
-                bool isRainbowOn = RainbowFace.IsPlayerRainbowEnabled(selectedVisorPlayer);
-
-                GUILayout.BeginHorizontal();
-
-                bool newRainbow = UITheme.DrawToggleButton("Rainbow", isRainbowOn, 30f);
-                if (newRainbow != isRainbowOn)
-                {
-                    ToggleRainbowForPlayer(selectedVisorPlayer);
-                }
-
-                if (UITheme.DrawButton("Apply to All", 30f))
-                {
-                    bool state = !rainbowFaceAll;
-                    if (state)
-                    {
-                        VisorController.SetRainbowForAll(true, rainbowSpeed);
-                        rainbowFaceAll = true;
-                        logger.LogInfo("Радуга включена для всех игроков");
-                    }
-                    else
-                    {
-                        VisorController.SetRainbowForAll(false);
-                        rainbowFaceAll = false;
-                        logger.LogInfo("Радуга выключена для всех игроков");
-                    }
-                }
-
-                GUILayout.EndHorizontal();
-
-                GUILayout.Space(5);
-                GUILayout.Label($"Speed: {rainbowSpeed:F2}", UITheme.Label);
-                float newSpeed = GUILayout.HorizontalSlider(rainbowSpeed, 0.01f, 1f, GUILayout.Height(20));
-                if (newSpeed != rainbowSpeed)
-                {
-                    UpdateRainbowSpeed(newSpeed);
-                }
-
-                UITheme.Divider(10f);
-
-                UITheme.SectionLabel("Additional");
-
-                GUILayout.BeginHorizontal();
-
-                if (UITheme.DrawButton("🎲 Random Text", 25f))
-                {
-                    string[] randomTexts = new string[] { "X", "?!", "O_O", ">-<", "*_*", "T_T", "^_^", ":O", ">_>", "<_<" };
-                    string random = randomTexts[UnityEngine.Random.Range(0, randomTexts.Length)];
-                    VisorController.SetVisorText(selectedVisorPlayer, random);
-                    visorInputText = random;
-                    logger.LogInfo($"Set random visor text '{random}' for {selectedVisorPlayerName}");
-                }
-
-                if (UITheme.DrawButton("Reset :)", 25f))
-                {
-                    VisorController.SetVisorText(selectedVisorPlayer, ":)");
-                    visorInputText = ":)";
-                    logger.LogInfo($"Reset visor to ':)' for {selectedVisorPlayerName}");
-                }
-
-                if (UITheme.DrawButton("Empty", 25f))
-                {
-                    VisorController.SetVisorText(selectedVisorPlayer, "");
-                    visorInputText = "";
-                    logger.LogInfo($"Cleared visor for {selectedVisorPlayerName}");
-                }
-
-                GUILayout.EndHorizontal();
-
-                UITheme.Divider(10f);
-
-                UITheme.SectionLabel("Apply to All");
-
-                GUILayout.BeginHorizontal();
-
-                if (UITheme.DrawButton("📢 Apply Text", 25f))
-                {
-                    if (!string.IsNullOrEmpty(visorInputText))
-                    {
-                        foreach (Player player in allPlayers)
-                        {
-                            if (player != null && !player.ai)
-                            {
-                                VisorController.SetVisorText(player, visorInputText);
-                            }
-                        }
-                        logger.LogInfo($"Applied visor text '{visorInputText}' to ALL players");
-                    }
-                }
-
-                if (UITheme.DrawButton("🔄 Random All", 25f))
-                {
-                    string[] randomTexts = new string[] { "X", "?!", "O_O", ">-<", "*_*", "T_T", "^_^", ":O", ">_>", "<_<" };
-                    foreach (Player player in allPlayers)
-                    {
-                        if (player != null && !player.ai)
-                        {
-                            string random = randomTexts[UnityEngine.Random.Range(0, randomTexts.Length)];
-                            VisorController.SetVisorText(player, random);
-                        }
-                    }
-                    logger.LogInfo("Applied random visor text to ALL players");
-                }
-
-                if (UITheme.DrawButton("🌈 Rainbow All", 25f))
-                {
-                    bool state = !rainbowFaceAll;
-                    if (state)
-                    {
-                        VisorController.SetRainbowForAll(true, rainbowSpeed);
-                        rainbowFaceAll = true;
-                        logger.LogInfo($"🌈 Радуга включена для всех игроков");
-                    }
-                    else
-                    {
-                        VisorController.SetRainbowForAll(false);
-                        rainbowFaceAll = false;
-                        logger.LogInfo("🌈 Радуга выключена для всех игроков");
-                    }
-                }
-
-                GUILayout.EndHorizontal();
-            }
-            else
-            {
-                GUI.color = Color.yellow;
-                GUILayout.Label("Select a player from the list above", UITheme.Label);
-                GUI.color = Color.white;
-            }
-
-            GUI.DragWindow();
-        }
-
-        private void SelfWindow(int windowID)
+        private void DrawSelfTab()
         {
             UITheme.SectionLabel("Perks");
 
@@ -1953,7 +1980,7 @@ namespace ContentWarning
             }
         }
 
-        private void RaycastToolWindow(int windowID)
+        private void DrawRaycastTab()
         {
             UITheme.SectionLabel("Raycast Tool");
 
@@ -2087,7 +2114,7 @@ namespace ContentWarning
         private bool espSectionColors = false;
         private bool espSectionAdvanced = false;
 
-        private void EspWindow(int windowID)
+        private void DrawEspTab()
         {
             if (EspMenuRect.width < 100f) EspMenuRect.width = 780f;
             if (EspMenuRect.height < 100f) EspMenuRect.height = 560f;
@@ -2868,367 +2895,9 @@ namespace ContentWarning
             logger.LogInfo($"ESP Text Size: {size}");
         }
 
-        private void TrollWindow(int windowID)
-        {
-            if (Time.time - trollUpdateTimer > 1f)
-            {
-                allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
-                    .Where(p => p != null && !p.ai)
-                    .ToArray();
-                trollUpdateTimer = Time.time;
-            }
+     
 
-            UITheme.SectionLabel("Select Target");
-
-            trollScrollPos = GUILayout.BeginScrollView(trollScrollPos, GUILayout.Width(380), GUILayout.Height(100));
-
-            if (allPlayers != null && allPlayers.Length > 0)
-            {
-                foreach (Player player in allPlayers)
-                {
-                    if (player == null || player.ai) continue;
-
-                    bool isLocal = player == Player.localPlayer;
-                    bool isSelected = selectedTrollTarget == player;
-                    string playerName = GetPlayerName(player);
-                    string status = isLocal ? " (YOU)" : "";
-
-                    GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
-
-                    if (UITheme.DrawButton($"{playerName}{status}", 25f))
-                    {
-                        selectedTrollTarget = player;
-                        logger.LogInfo($"🎯 Выбран {playerName} для троллинга");
-                    }
-
-                    GUI.backgroundColor = Color.gray;
-                }
-            }
-            else
-            {
-                GUILayout.Label("No players found", UITheme.Label);
-            }
-
-            GUILayout.EndScrollView();
-
-            if (selectedTrollTarget == null)
-            {
-                GUI.color = Color.yellow;
-                GUILayout.Label("⚠️ Select a player first!", UITheme.Label);
-                GUI.color = Color.white;
-                GUI.DragWindow();
-                return;
-            }
-
-            string targetName = GetPlayerName(selectedTrollTarget);
-            bool isLocalTarget = selectedTrollTarget == Player.localPlayer;
-
-            UITheme.Divider(5f);
-
-            GUILayout.Label($"🎯 Target: {targetName}{(isLocalTarget ? " (YOU)" : "")}", UITheme.Header);
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Physics");
-
-            GUILayout.BeginHorizontal();
-
-            if (UITheme.DrawButton("💥 Launch", 28f))
-            {
-                TrollFunctions.LaunchPlayer(selectedTrollTarget, 1250f);
-                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
-            }
-
-            if (UITheme.DrawButton("🚀 Launch Up", 28f))
-            {
-                TrollFunctions.LaunchUp(selectedTrollTarget, 1250f);
-                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
-            }
-
-            if (UITheme.DrawButton("🧊 Freeze", 28f))
-            {
-                TrollFunctions.FreezePlayer(selectedTrollTarget, true);
-                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
-            }
-
-            if (UITheme.DrawButton("🧊 Unfreeze", 28f))
-            {
-                TrollFunctions.FreezePlayer(selectedTrollTarget, false);
-                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
-            }
-
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Ragdoll");
-
-            GUILayout.BeginHorizontal();
-
-            GUI.color = new Color(1f, 0.3f, 0.3f);
-            if (UITheme.DrawButton("Ragdoll", 28f))
-            {
-                TrollFunctions.EnableRagdoll(selectedTrollTarget);
-            }
-            GUI.color = Color.white;
-
-            GUI.color = new Color(0.3f, 0.8f, 0.3f);
-            if (UITheme.DrawButton("Restore", 28f))
-            {
-                TrollFunctions.DisableRagdoll(selectedTrollTarget);
-            }
-            GUI.color = Color.white;
-
-            if (UITheme.DrawButton("Launch", 28f))
-            {
-                TrollFunctions.RagdollLaunch(selectedTrollTarget, 300f);
-            }
-
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-
-            GUI.color = new Color(1f, 0.2f, 0.2f);
-            if (UITheme.DrawButton("EXPLODE", 28f))
-            {
-                TrollFunctions.RagdollExplosion(selectedTrollTarget, 400f);
-            }
-            GUI.color = Color.white;
-
-            GUI.color = new Color(0.3f, 0.5f, 1f);
-            if (UITheme.DrawButton("Fly Up", 28f))
-            {
-                TrollFunctions.RagdollUp(selectedTrollTarget, 300f);
-            }
-            GUI.color = Color.white;
-
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-
-            if (UITheme.DrawButton("⚡ Gravity x10", 28f))
-            {
-                TrollFunctions.SetGravityScale(selectedTrollTarget, 10f);
-            }
-
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Health");
-
-            GUILayout.BeginHorizontal();
-
-            if (UITheme.DrawButton("💉 Damage 10", 28f))
-            {
-                TrollFunctions.DamagePlayer(selectedTrollTarget, 10f);
-            }
-
-            if (UITheme.DrawButton("💉 Damage 50", 28f))
-            {
-                TrollFunctions.DamagePlayer(selectedTrollTarget, 50f);
-            }
-
-            if (UITheme.DrawButton("💀 Kill", 28f))
-            {
-                TrollFunctions.KillPlayer(selectedTrollTarget);
-            }
-
-            if (UITheme.DrawButton("💚 Heal", 28f))
-            {
-                TrollFunctions.HealPlayer(selectedTrollTarget, 100f);
-            }
-
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Visual");
-
-            GUILayout.BeginHorizontal();
-
-            if (UITheme.DrawButton("👻 Invisible", 28f))
-            {
-                TrollFunctions.SetInvisible(selectedTrollTarget, true);
-                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
-            }
-
-            if (UITheme.DrawButton("👻 Visible", 28f))
-            {
-                TrollFunctions.SetInvisible(selectedTrollTarget, false);
-                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
-            }
-
-            if (UITheme.DrawButton("📏 Scale 2x", 28f))
-            {
-                TrollFunctions.SetScale(selectedTrollTarget, 2f);
-                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
-            }
-
-            if (UITheme.DrawButton("📏 Scale 0.5x", 28f))
-            {
-                Notification.Info("Insightware", "Visual function", NotificationDuration.med);
-                TrollFunctions.SetScale(selectedTrollTarget, 0.5f);
-            }
-
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-
-            if (UITheme.DrawButton("🔄 Flip", 28f))
-            {
-                TrollFunctions.FlipPlayer(selectedTrollTarget);
-            }
-
-            if (UITheme.DrawButton("📏 Reset Scale", 28f))
-            {
-                TrollFunctions.SetScale(selectedTrollTarget, 1f);
-            }
-
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Emotes");
-
-            GUILayout.BeginHorizontal();
-
-            for (int i = 0; i < Mathf.Min(trollEmoteNames.Length, 4); i++)
-            {
-                string emote = trollEmoteNames[i];
-                if (UITheme.DrawButton(emote, 25f))
-                {
-                    TrollFunctions.ForceEmoteByName(selectedTrollTarget, emote, 2f);
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            for (int i = 4; i < trollEmoteNames.Length; i++)
-            {
-                string emote = trollEmoteNames[i];
-                if (UITheme.DrawButton(emote, 25f))
-                {
-                    TrollFunctions.ForceEmoteByName(selectedTrollTarget, emote, 2f);
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Nickname");
-
-            GUILayout.BeginHorizontal();
-
-            for (int i = 0; i < Mathf.Min(trollNameSpam.Length, 4); i++)
-            {
-                string name = trollNameSpam[i];
-                if (UITheme.DrawButton(name, 25f))
-                {
-                    TrollFunctions.ChangeName(selectedTrollTarget, name);
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            for (int i = 4; i < trollNameSpam.Length; i++)
-            {
-                string name = trollNameSpam[i];
-                if (UITheme.DrawButton(name, 25f))
-                {
-                    TrollFunctions.ChangeName(selectedTrollTarget, name);
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("🔄 Reset Name", 25f))
-            {
-                TrollFunctions.ResetName(selectedTrollTarget);
-            }
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Combos");
-
-            GUILayout.BeginHorizontal();
-
-            GUI.color = new Color(1f, 0.3f, 0.3f);
-            if (UITheme.DrawButton("💥 CHAOS", 35f))
-            {
-                TrollFunctions.ChaosMode(selectedTrollTarget);
-            }
-            GUI.color = Color.white;
-
-            GUI.color = new Color(0.3f, 0.7f, 1f);
-            if (UITheme.DrawButton("🚀 SPACE", 35f))
-            {
-                TrollFunctions.SpaceMode(selectedTrollTarget);
-            }
-            GUI.color = Color.white;
-
-            GUI.color = new Color(1f, 0.8f, 0f);
-            if (UITheme.DrawButton("🦘 Super Jump", 35f))
-            {
-                TrollFunctions.SuperJump(selectedTrollTarget, 100f);
-            }
-            GUI.color = Color.white;
-
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(5f);
-
-            UITheme.SectionLabel("Apply to ALL");
-
-            GUILayout.BeginHorizontal();
-
-            GUI.color = new Color(0.3f, 0.8f, 1f);
-            if (UITheme.DrawButton("🚀 All Launch", 28f))
-            {
-                TrollFunctions.ForAllPlayers(p => TrollFunctions.LaunchPlayer(p, 500f));
-            }
-            GUI.color = Color.white;
-
-            GUI.color = new Color(1f, 0.3f, 0.3f);
-            if (UITheme.DrawButton("💀 All Kill", 28f))
-            {
-                TrollFunctions.ForAllPlayers(p => TrollFunctions.KillPlayer(p));
-            }
-            GUI.color = Color.white;
-
-            GUI.color = new Color(0.8f, 0.8f, 0f);
-            if (UITheme.DrawButton("🎲 All Random", 28f))
-            {
-                TrollFunctions.ForAllPlayers(p => TrollFunctions.TeleportRandom(p));
-            }
-            GUI.color = Color.white;
-
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-
-            if (UITheme.DrawButton("🧊 All Freeze", 28f))
-            {
-                TrollFunctions.ForAllPlayers(p => TrollFunctions.FreezePlayer(p, true));
-            }
-
-            if (UITheme.DrawButton("🧊 All Unfreeze", 28f))
-            {
-                TrollFunctions.ForAllPlayers(p => TrollFunctions.FreezePlayer(p, false));
-            }
-
-            if (UITheme.DrawButton("💚 All Heal", 28f))
-            {
-                TrollFunctions.ForAllPlayers(p => TrollFunctions.HealPlayer(p, 100f));
-            }
-
-            GUILayout.EndHorizontal();
-
-            GUI.DragWindow();
-        }
-
-        private void GameWindow(int windowID)
+        private void DrawGameTab()
         {
 
             UITheme.SectionLabel("Monster Control");
@@ -3495,7 +3164,7 @@ namespace ContentWarning
         //  не "прыгает" при выборе игрока), панель действий справа (тоже фиксированная),
         //  групповые действия закреплены внизу под обеими колонками.
         // ============================================================
-        private void PlayersWindow(int windowID)
+        private void DrawPlayersTab()
         {
             // Фиксируем размер окна
             PlayersMenuRect.width = 700;
@@ -3963,7 +3632,7 @@ namespace ContentWarning
         // ============================================================
         //  ОКНО СПАВНА
         // ============================================================
-        private void SpawnWindow(int windowID)
+        private void DrawSpawnTab()
         {
             SpawnMenuRect.width = 460f;
             SpawnMenuRect.height = 520f;
@@ -4580,43 +4249,42 @@ namespace ContentWarning
         //  стало: сайдбар с 4 вкладками + контент только активной вкладки.
         // ============================================================
         private Vector2 playersInfoScrollPos = Vector2.zero;
-        private void RoomWindow(int windowID)
+        private void DrawRoomTa4b()
         {
-            RoomMenuRect.width = 700;
-            RoomMenuRect.height = 520;
-
             bool isMaster = PhotonNetwork.IsMasterClient;
 
+            // =============================================
+            //  ГОРИЗОНТАЛЬНЫЕ ПОД-ВКЛАДКИ (сверху)
+            // =============================================
             GUILayout.BeginHorizontal();
-
-            // =============================================
-            // ===== САЙДБАР =====
-            // =============================================
-            GUILayout.BeginVertical(GUILayout.Width(150));
-            GUILayout.Space(4f);
-
-
 
             for (int i = 0; i < roomTabNames.Length; i++)
             {
-                Color? accent = (i == roomTabNames.Length - 1) ? DangerAccent : (Color?)null;
-                if (UITheme.DrawSidebarTab(roomTabNames[i], selectedTab == i, 32f))
+                bool isSelected = selectedTab == i;
+
+                // Для "Danger" (последняя) — красный акцент
+                Color bgColor = isSelected
+                    ? ((i == roomTabNames.Length - 1) ? DangerAccent : UITheme.Accent)
+                    : Color.gray;
+
+                GUI.backgroundColor = bgColor;
+
+                if (UITheme.DrawButton(roomTabNames[i], 28f))
                 {
                     selectedTab = i;
                 }
+
+                GUI.backgroundColor = Color.gray;
             }
 
+            GUILayout.EndHorizontal();
 
-
-            GUILayout.FlexibleSpace();
-            GUILayout.EndVertical();
-
-            UITheme.Divider(1f);
+            UITheme.Divider(6f);
 
             // =============================================
-            // ===== КОНТЕНТ ВЫБРАННОЙ ВКЛАДКИ =====
+            //  КОНТЕНТ ВЫБРАННОЙ ПОД-ВКЛАДКИ
             // =============================================
-            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+            GUILayout.BeginVertical();
 
             switch (selectedTab)
             {
@@ -4624,15 +4292,12 @@ namespace ContentWarning
                 case 1: DrawEconomyTab(); break;
                 case 2: DrawWorldTab(isMaster); break;
                 case 3: DrawDangerTab(); break;
-                case 4: DrawRoomTab(isMaster); break;
+                case 4: DrawRoom1Tab(isMaster); break;
                 case 5: DrawDaysTab(isMaster); break;
                 case 6: DrawPlayersInfoTab(); break;
             }
 
             GUILayout.EndVertical();
-            GUILayout.EndHorizontal();
-
-            GUI.DragWindow();
         }
 
 
@@ -5407,7 +5072,7 @@ namespace ContentWarning
             GUILayout.EndHorizontal();
         }
 
-        private void DrawRoomTab(bool IsMaster)
+        private void DrawRoom1Tab(bool IsMaster)
         {
             UITheme.SectionLabel("Room Settings");
 
@@ -5466,12 +5131,10 @@ namespace ContentWarning
             ShowEspMenu = false;
             ShowSelfMenu = false;
             ShowPlayersMenu = false;
-            ShowVisorMenu = false;
             ShowSpawnMenu = false;
             ShowRoomMenu = false;
             ShowGameMenu = false;
             ShowAggroMenu = false;
-            ShowTrollMenu = false;
             ShowRaycastMenu = false;
             ShowCrashMenu = false;
             // закрываем через хук (он должен сбросить и свой флаг, и IsOpen окна)
@@ -7893,66 +7556,44 @@ namespace ContentWarning
 
         private void Update()
         {
+            // ============================================================
+            //  ГОРЯЧАЯ КЛАВИША INSERT — открыть/закрыть единое меню
+            // ============================================================
             if (Input.GetKeyDown(KeyCode.Insert))
             {
+                MenuOpen = !MenuOpen;
+
                 if (MenuOpen)
                 {
-                    // Сохраняем состояния всех меню
-                    savedEspState = ShowEspMenu;
-                    savedSelfState = ShowSelfMenu;
-                    savedPlayersState = ShowPlayersMenu;
-                    savedVisorState = ShowVisorMenu;
-                    savedSpawnState = ShowSpawnMenu;
-                    savedRoomState = ShowRoomMenu;
-                    savedGameState = ShowGameMenu;
-                    savedTrollState = ShowTrollMenu;
-                    savedAggroState = ShowAggroMenu;
-                    savedRaycastState = ShowRaycastMenu;
-                    savedCrashState = ShowCrashMenu;
-                    savedServerBrowserState = ShowServerBrowserMenu;
-
-                    CloseAllMenusForce();   // ← он сам внутри закрывает Server Browser
+                    UITheme.NotifyWindowOpened();
+                    logger.LogInfo($"🔓 Меню открыто (вкладка: {mainTabNames[activeTab]})");
                 }
                 else
                 {
-                    // Восстанавливаем состояния всех меню
-                    MenuOpen = true;
-                    ShowEspMenu = savedEspState;
-                    ShowSelfMenu = savedSelfState;
-                    ShowPlayersMenu = savedPlayersState;
-                    ShowVisorMenu = savedVisorState;
-                    ShowSpawnMenu = savedSpawnState;
-                    ShowRoomMenu = savedRoomState;
-                    ShowTrollMenu = savedTrollState;
-                    ShowGameMenu = savedGameState;
-                    ShowAggroMenu = savedAggroState;
-                    ShowRaycastMenu = savedRaycastState;
-                    ShowCrashMenu = savedCrashState;
-                    ShowServerBrowserMenu = savedServerBrowserState;
-
-                    // Синхронизируем окно Server Browser
-                    if (ShowServerBrowserMenu)
-                        ServerBrowserHook.OpenInModMenu();
-                    else
-                        ServerBrowserHook.CloseInModMenu();
-
-                    logger.LogInfo($"🔓 Меню открыты. ServerBrowser: {ShowServerBrowserMenu}");
+                    UITheme.NotifyWindowClosed();
+                    logger.LogInfo("🔒 Меню закрыто");
                 }
             }
 
-
-
-
+            // ============================================================
+            //  RAYCAST TOOL — обновление при включённом режиме
+            // ============================================================
             if (rayDuplicateEnabled)
             {
                 DuplicateController.Update();
             }
 
+            // ============================================================
+            //  RAINBOW FACE — обновление, если есть хоть один игрок с радугой
+            // ============================================================
             if (rainbowFaceAll || allPlayers?.Any(p => RainbowFace.IsPlayerRainbowEnabled(p)) == true)
             {
                 RainbowFace.Update();
             }
 
+            // ============================================================
+            //  NOCLIP — обновление + хоткеи
+            // ============================================================
             if (noClipEnabled)
             {
                 NoClipController.Update();
@@ -7975,6 +7616,9 @@ namespace ContentWarning
                 }
             }
 
+            // ============================================================
+            //  SELF МОДУЛИ — бесконечное HP / стамина / кислород / батарейка
+            // ============================================================
             UpdateSelfModules();
 
             if (infBattery)
@@ -7982,6 +7626,9 @@ namespace ContentWarning
                 UpdateBattery();
             }
 
+            // ============================================================
+            //  AGGRO TARGET — периодическое обновление цели агрессии монстров
+            // ============================================================
             if (aggroForceActive && selectedAggroTarget != null)
             {
                 aggroUpdateCooldown += Time.deltaTime;
@@ -7993,8 +7640,14 @@ namespace ContentWarning
                 }
             }
 
+            // ============================================================
+            //  ESP RENDERER — обновление кэша (не рендер, рендер в OnGUI)
+            // ============================================================
             ESPRenderer.Update();
 
+            // ============================================================
+            //  СПИСОК ИГРОКОВ — обновление раз в 2 секунды
+            // ============================================================
             playersUpdateTime += Time.deltaTime;
             if (playersUpdateTime >= playersUpdateInterval)
             {
@@ -8003,8 +7656,15 @@ namespace ContentWarning
                     .ToArray();
                 playersUpdateTime = 0f;
             }
+
+            // ============================================================
+            //  SYNC ESP SETTINGS — перенос тумблеров в статический ESPRenderer
+            // ============================================================
             SyncESPSettings();
 
+            // ============================================================
+            //  GODMODE — фризим HP у игроков с включённым godmode
+            // ============================================================
             foreach (var kvp in godmodePlayers)
             {
                 Player player = kvp.Key;
@@ -8027,7 +7687,6 @@ namespace ContentWarning
                 }
             }
         }
-
         private void UpdateSelfModules()
         {
             if (Player.localPlayer == null) return;

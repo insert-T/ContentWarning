@@ -42,10 +42,10 @@ namespace ContentWarning
         // ==========================================
         // ===== ЦВЕТА (теперь публичные и изменяемые) =====
         // ==========================================
-        public static RGBAColor PlayerColor = new RGBAColor(255, 105, 180, 1f);
-        public static RGBAColor MonsterColor = new RGBAColor(255, 0, 0, 1f);
-        public static RGBAColor TriggerColor = new RGBAColor(0, 255, 255, 1f);
-        public static RGBAColor ItemColor = new RGBAColor(255, 255, 0, 1f);
+        public static RGBAColor PlayerColor = new RGBAColor(72, 184, 255, 1f);
+        public static RGBAColor MonsterColor = new RGBAColor(255, 105, 92, 1f);
+        public static RGBAColor TriggerColor = new RGBAColor(70, 220, 210, 1f);
+        public static RGBAColor ItemColor = new RGBAColor(255, 198, 76, 1f);
         public static RGBAColor FlashlightColor = new RGBAColor(255, 230, 120, 1f);
         public static RGBAColor DefibColor = new RGBAColor(0, 255, 0, 1f);
         public static RGBAColor ShockStickColor = new RGBAColor(255, 140, 0, 1f);
@@ -53,13 +53,13 @@ namespace ContentWarning
         public static RGBAColor RescueHookColor = new RGBAColor(90, 160, 255, 1f);
         public static Color CustomAggroColor = new Color(1f, 0.5f, 0f);
 
-        public static Color CustomPlayerColor = new Color(1f, 0.41f, 0.71f);
-        public static Color CustomMonsterColor = Color.red;
-        public static Color CustomItemColor = Color.yellow;
-        public static Color CustomTriggerColor = Color.cyan;
+        public static Color CustomPlayerColor = new Color(0.28f, 0.72f, 1f);
+        public static Color CustomMonsterColor = new Color(1f, 0.32f, 0.28f);
+        public static Color CustomItemColor = new Color(1f, 0.78f, 0.20f);
+        public static Color CustomTriggerColor = new Color(0.25f, 0.86f, 0.82f);
         public static Color CustomFlashlightColor = new Color(1f, 0.9f, 0.47f);
-        public static Color CustomDefibColor = Color.green;
-        public static Color CustomShockStickColor = new Color(1f, 0.55f, 0f);
+        public static Color CustomDefibColor = new Color(0.32f, 0.95f, 0.55f);
+        public static Color CustomShockStickColor = new Color(1f, 0.58f, 0.20f);
         public static Color CustomVideoCameraColor = new Color(0.35f, 0.63f, 1f);
         public static Color CustomRescueHookColor = new Color(0.35f, 0.63f, 1f);
 
@@ -108,12 +108,13 @@ namespace ContentWarning
         private static class ESPCache
         {
             public static float LastUpdate = 0f;
-            public const float UpdateInterval = 0.5f;
+            public const float UpdateInterval = 0.35f;
 
             public static List<Player> Players = new List<Player>();
             public static List<Bot> Monsters = new List<Bot>();
             public static List<ItemInstance> Items = new List<ItemInstance>();
             public static List<PlayerController> Triggers = new List<PlayerController>();
+            public static List<Bot> SortedMonsters = new List<Bot>();
 
             public static void Update()
             {
@@ -160,7 +161,7 @@ namespace ContentWarning
 
         public static void Update()
         {
-            if (cachedCamera == null)
+            if (cachedCamera == null || !cachedCamera.isActiveAndEnabled)
                 cachedCamera = Camera.main;
 
             localPlayer = Player.localPlayer;
@@ -207,7 +208,7 @@ namespace ContentWarning
                 Vector3 headPos = player.HeadPosition();
                 if (!TryProjectToScreen(headPos, out Vector2 screenPos, out float distance)) continue;
 
-                Rect bounds = GetBounds(player.transform.position);
+                Rect bounds = GetPlayerBounds(player, headPos);
                 Color color = CustomPlayerColor;
                 string name = GetPlayerName(player);
 
@@ -230,9 +231,11 @@ namespace ContentWarning
         // ==========================================
         private static void RenderMonsters(List<Bot> monsters, bool showAggro)
         {
-            List<Bot> sortedMonsters = new List<Bot>(monsters);
+            ESPCache.SortedMonsters.Clear();
+            if (monsters != null)
+                ESPCache.SortedMonsters.AddRange(monsters);
 
-            sortedMonsters.Sort((a, b) =>
+            ESPCache.SortedMonsters.Sort((a, b) =>
             {
                 if (a == null && b == null) return 0;
                 if (a == null) return 1;
@@ -247,7 +250,7 @@ namespace ContentWarning
                 return indexA.CompareTo(indexB);
             });
 
-            foreach (Bot monster in sortedMonsters)
+            foreach (Bot monster in ESPCache.SortedMonsters)
             {
                 if (monster == null) continue;
 
@@ -278,10 +281,10 @@ namespace ContentWarning
                         aggroPos.y += 18f;
 
                         Color aggroColor = Color.white;
-                        if (monster.attacking) aggroColor = Color.red;
-                        else if (monster.aggro) aggroColor = new Color(1f, 0.5f, 0f);
-                        else if (monster.suspicionValue > 0.5f) aggroColor = Color.yellow;
-                        else aggroColor = new Color(0.7f, 0.7f, 0.7f);
+                        if (monster.attacking) aggroColor = new Color(1f, 0.32f, 0.28f);
+                        else if (monster.aggro) aggroColor = new Color(1f, 0.58f, 0.20f);
+                        else if (monster.suspicionValue > 0.5f) aggroColor = new Color(1f, 0.78f, 0.20f);
+                        else aggroColor = new Color(0.62f, 0.70f, 0.78f);
 
                         DrawStyledLabel(aggroPos, aggroInfo, aggroColor);
                     }
@@ -597,7 +600,7 @@ namespace ContentWarning
             Vector3 screenPos = cachedCamera.WorldToScreenPoint(worldPos);
             if (screenPos.z <= 0) return;
 
-            Vector2 screenCenter = new Vector2(Screen.width / 2f, Screen.height / 2f);
+            Vector2 screenCenter = new Vector2(Screen.width / 2f, Screen.height - 6f);
             Vector2 targetPos = new Vector2(screenPos.x, Screen.height - screenPos.y);
 
             Color oldColor = GUI.color;
@@ -616,6 +619,8 @@ namespace ContentWarning
 
         private static void DrawStyledLabel(Vector2 screenPos, string text, Color color)
         {
+            // screenPos is already converted to Unity GUI coordinates by TryProjectToScreen.
+            // Do not flip Y here: doing so makes labels jump to the opposite side of the target.
             ESPStyle.DrawStyled(screenPos, text, color);
         }
 
@@ -624,7 +629,13 @@ namespace ContentWarning
         // ==========================================
         private static Vector2 WorldToScreen(Vector3 worldPos)
         {
+            if (cachedCamera == null)
+                return new Vector2(-10000f, -10000f);
+
             Vector3 screen = cachedCamera.WorldToScreenPoint(worldPos);
+            if (screen.z <= 0.01f)
+                return new Vector2(-10000f, -10000f);
+
             return new Vector2(screen.x, Screen.height - screen.y);
         }
 
@@ -719,21 +730,61 @@ namespace ContentWarning
         // ==========================================
         // ===== ПОЛУЧЕНИЕ ГРАНИЦ =====
         // ==========================================
-        private static Rect GetBounds(Vector3 worldPos, float height = 2.5f, float widthRatio = 0.4f)
+        private static Rect GetPlayerBounds(Player player, Vector3 headWorldPos, float widthRatio = 0.40f)
         {
-            Vector3 headPos = worldPos + Vector3.up * height;
-            Vector3 feetPos = worldPos;
+            if (player == null || cachedCamera == null)
+                return new Rect();
 
-            Vector3 screenHead = cachedCamera.WorldToScreenPoint(headPos);
-            Vector3 screenFeet = cachedCamera.WorldToScreenPoint(feetPos);
+            Vector3 feetWorldPos = player.transform.position;
 
-            float screenHeight = Mathf.Abs(screenHead.y - screenFeet.y);
-            float screenWidth = screenHeight * widthRatio;
+            Vector3 feet = cachedCamera.WorldToScreenPoint(feetWorldPos);
+            Vector3 head = cachedCamera.WorldToScreenPoint(headWorldPos);
 
-            float x = screenHead.x - screenWidth / 2f;
-            float y = Screen.height - screenHead.y;
+            if (feet.z <= 0.01f || head.z <= 0.01f)
+                return new Rect();
 
-            return new Rect(x, y, screenWidth, screenHeight);
+            float screenHeight = Mathf.Abs(head.y - feet.y);
+            if (screenHeight < 1f || float.IsNaN(screenHeight) || float.IsInfinity(screenHeight))
+                return new Rect();
+
+            // Use the actual projected body center instead of anchoring the box to the head.
+            // This keeps the box centered even when the model's pivot/head is offset.
+            float centerX = (feet.x + head.x) * 0.5f;
+            float screenWidth = Mathf.Max(2f, screenHeight * widthRatio);
+
+            float x = centerX - screenWidth * 0.5f;
+            float top = Mathf.Max(head.y, feet.y);
+            float bottom = Mathf.Min(head.y, feet.y);
+            float y = Screen.height - top;
+            float height = top - bottom;
+
+            return new Rect(x, y, screenWidth, height);
+        }
+
+        private static Rect GetBounds(Vector3 worldPos, float height = 2.5f, float widthRatio = 0.40f)
+        {
+            if (cachedCamera == null)
+                return new Rect();
+
+            Vector3 feet = cachedCamera.WorldToScreenPoint(worldPos);
+            Vector3 head = cachedCamera.WorldToScreenPoint(worldPos + Vector3.up * height);
+
+            if (feet.z <= 0.01f || head.z <= 0.01f)
+                return new Rect();
+
+            float screenHeight = Mathf.Abs(head.y - feet.y);
+            if (screenHeight < 1f || float.IsNaN(screenHeight) || float.IsInfinity(screenHeight))
+                return new Rect();
+
+            float screenWidth = Mathf.Max(2f, screenHeight * widthRatio);
+            float centerX = (feet.x + head.x) * 0.5f;
+
+            float top = Mathf.Max(head.y, feet.y);
+            float bottom = Mathf.Min(head.y, feet.y);
+            float y = Screen.height - top;
+            float heightPx = top - bottom;
+
+            return new Rect(centerX - screenWidth * 0.5f, y, screenWidth, heightPx);
         }
 
         // ==========================================
@@ -936,7 +987,7 @@ namespace ContentWarning
         }
         public static void SetTextSize(int size)
         {
-            // Если не используется - просто заглушка
+            ESPStyle.SetFontSize(size);
         }
 
         // ==========================================
@@ -951,13 +1002,19 @@ namespace ContentWarning
         private static bool TryProjectToScreen(Vector3 worldPos, out Vector2 screenPos, out float distance)
         {
             screenPos = default;
-            distance = Vector3.Distance(cachedCamera.transform.position, worldPos);
+            distance = 0f;
 
-            if (distance > maxRenderDistance)
+            if (cachedCamera == null)
+                return false;
+
+            distance = Vector3.Distance(cachedCamera.transform.position, worldPos);
+            if (float.IsNaN(distance) || float.IsInfinity(distance) || distance > maxRenderDistance)
                 return false;
 
             Vector3 projected = cachedCamera.WorldToScreenPoint(worldPos);
-            if (projected.z <= 0f)
+            if (projected.z <= 0.01f ||
+                float.IsNaN(projected.x) || float.IsNaN(projected.y) ||
+                float.IsInfinity(projected.x) || float.IsInfinity(projected.y))
                 return false;
 
             screenPos = new Vector2(projected.x, Screen.height - projected.y);

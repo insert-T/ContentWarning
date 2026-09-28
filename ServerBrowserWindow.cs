@@ -25,7 +25,7 @@ namespace ContentWarning
         public void DrawContent()
         {
             // ─── БЛОК 1: ТЕКУЩИЕ ДАННЫЕ МАТЧМЕЙКИНГА ───
-            UITheme.SectionLabel("Matchmaking Data (real values)");
+            UITheme.SectionLabel("Matchmaking Data");
 
             GUILayout.BeginVertical("box");
             GUILayout.Label($"Version:      {MatchmakingSpoof.GetRealVersion()}", UITheme.Label);
@@ -91,10 +91,10 @@ namespace ContentWarning
                 MatchmakingSpoof.SpoofPluginHash ?? "", GUILayout.Height(26));
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("🧹 Clear", 26f)) MatchmakingSpoof.SpoofPluginHash = "";
-            if (UITheme.DrawButton("📋 Copy real", 26f))
+            if (UITheme.DrawButton("Clear", 26f)) MatchmakingSpoof.SpoofPluginHash = "";
+            if (UITheme.DrawButton("Copy real", 26f))
                 GUIUtility.systemCopyBuffer = MatchmakingSpoof.GetRealPluginHash();
-            if (UITheme.DrawButton("📥 Paste real", 26f))
+            if (UITheme.DrawButton("Paste real", 26f))
                 MatchmakingSpoof.SpoofPluginHash = MatchmakingSpoof.GetRealPluginHash();
             GUILayout.EndHorizontal();
 
@@ -104,7 +104,7 @@ namespace ContentWarning
             UITheme.SectionLabel("Server Browser");
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("🔄 Refresh", 30f)) LobbyBrowser.Refresh();
+            if (UITheme.DrawButton("Refresh", 30f)) LobbyBrowser.Refresh();
             bool newOnlyPlayers = UITheme.DrawToggleButton(
                 LobbyBrowser.OnlyWithPlayers ? "Only with players: ON" : "Only with players: OFF",
                 LobbyBrowser.OnlyWithPlayers, 30f);
@@ -156,12 +156,6 @@ namespace ContentWarning
                 GUI.color = Color.white;
             }
             GUILayout.EndScrollView();
-
-            if (UITheme.DrawButton("🎯 Join Best (most players)", 30f))
-            {
-                if (LobbyBrowser.Lobbies.Count > 0)
-                    LobbyBrowser.Join(LobbyBrowser.Lobbies[0].LobbyId);
-            }
         }
 
         private static string Short(string s, int max)
