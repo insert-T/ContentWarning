@@ -69,6 +69,314 @@ namespace ContentWarning
     "Game", "Raycast", "Crash", "Browser"
 };
 
+        // ============================================================
+        //  MAIN SIDEBAR — категории и монохромные иконки
+        // ============================================================
+        private Texture2D mainSidebarBgTexture;
+        private Texture2D mainSidebarActiveTexture;
+        private Texture2D mainSidebarLineTexture;
+
+        private static readonly Color SidebarAccent = new Color(0.18f, 0.32f, 0.58f, 1f);
+        private static readonly Color SidebarAccentSoft = new Color(0.18f, 0.32f, 0.58f, 0.16f);
+        private static readonly Color SidebarLine = new Color(0.18f, 0.25f, 0.38f, 0.42f);
+
+        private struct MainSidebarCategory
+        {
+            public string Name;
+            public int Icon;
+            public int[] Tabs;
+
+            public MainSidebarCategory(string name, int icon, params int[] tabs)
+            {
+                Name = name;
+                Icon = icon;
+                Tabs = tabs;
+            }
+        }
+
+        private MainSidebarCategory[] mainSidebarCategories;
+
+        private void EnsureMainSidebarCategories()
+        {
+            if (mainSidebarCategories != null)
+                return;
+
+            // Все существующие 9 вкладок сохранены и распределены по категориям.
+            mainSidebarCategories = new MainSidebarCategory[]
+            {
+                new MainSidebarCategory("SELF",     0, TAB_SELF),
+                new MainSidebarCategory("LOBBY",    1, TAB_PLAYERS, TAB_ROOM, TAB_BROWSER),
+                new MainSidebarCategory("VISUALS",  2, TAB_ESP),
+                new MainSidebarCategory("WORLD",    3, TAB_SPAWN, TAB_GAME),
+                new MainSidebarCategory("TOOLS",    4, TAB_RAYCAST),
+                new MainSidebarCategory("MISC",     5, TAB_CRASH)
+            };
+        }
+
+        private Texture2D CreateMainSidebarTexture(Color color)
+        {
+            Texture2D texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            texture.wrapMode = TextureWrapMode.Clamp;
+            texture.filterMode = FilterMode.Bilinear;
+            texture.SetPixels(new Color[] { color, color, color, color });
+            texture.Apply();
+            return texture;
+        }
+
+        private void EnsureMainSidebarTextures()
+        {
+            if (mainSidebarBgTexture == null)
+                mainSidebarBgTexture = CreateMainSidebarTexture(new Color(0.025f, 0.035f, 0.060f, 0.34f));
+
+            if (mainSidebarActiveTexture == null)
+                mainSidebarActiveTexture = CreateMainSidebarTexture(SidebarAccentSoft);
+
+            if (mainSidebarLineTexture == null)
+                mainSidebarLineTexture = CreateMainSidebarTexture(SidebarLine);
+        }
+
+        private bool MainSidebarContainsTab(MainSidebarCategory category, int tab)
+        {
+            if (category.Tabs == null)
+                return false;
+
+            for (int i = 0; i < category.Tabs.Length; i++)
+            {
+                if (category.Tabs[i] == tab)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private void DrawMainSidebarIcon(Rect rect, int icon, Color color)
+        {
+            Color previous = GUI.color;
+            GUI.color = color;
+
+            float x = rect.x;
+            float y = rect.y;
+            float w = rect.width;
+            float h = rect.height;
+            float t = 1.25f;
+
+            // Иконки нарисованы примитивами Unity GUI — никаких emoji/цветных glyph.
+            switch (icon)
+            {
+                case 0: // Self — человек/профиль
+                    GUI.DrawTexture(new Rect(x + w * 0.34f, y + 2f, w * 0.32f, h * 0.30f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w * 0.20f, y + h * 0.54f, w * 0.60f, t), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w * 0.27f, y + h * 0.64f, w * 0.46f, t), Texture2D.whiteTexture);
+                    break;
+
+                case 1: // Lobby — несколько игроков
+                    GUI.DrawTexture(new Rect(x + w * 0.22f, y + 3f, w * 0.22f, h * 0.22f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w * 0.56f, y + 3f, w * 0.22f, h * 0.22f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w * 0.12f, y + h * 0.58f, w * 0.34f, t), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w * 0.54f, y + h * 0.58f, w * 0.34f, t), Texture2D.whiteTexture);
+                    break;
+
+                case 2: // Visuals — рамка/прицел
+                    GUI.DrawTexture(new Rect(x + 3f, y + 3f, w - 6f, t), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + 3f, y + h - 4f, w - 6f, t), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + 3f, y + 3f, t, h - 6f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w - 4f, y + 3f, t, h - 6f), Texture2D.whiteTexture);
+                    break;
+
+                case 3: // World — куб
+                    GUI.DrawTexture(new Rect(x + 4f, y + 4f, w - 8f, t), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + 4f, y + h - 5f, w - 8f, t), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + 4f, y + 4f, t, h - 8f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w - 5f, y + 4f, t, h - 8f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w * 0.30f, y + h * 0.48f, w * 0.40f, t), Texture2D.whiteTexture);
+                    break;
+
+                case 4: // Tools — крест инструментов
+                    GUI.DrawTexture(new Rect(x + w * 0.47f, y + 3f, t, h - 6f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + 3f, y + h * 0.47f, w - 6f, t), Texture2D.whiteTexture);
+                    break;
+
+                default: // Misc — три точки
+                    GUI.DrawTexture(new Rect(x + 3f, y + h * 0.47f, 3f, 3f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w * 0.47f, y + h * 0.47f, 3f, 3f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(x + w - 6f, y + h * 0.47f, 3f, 3f), Texture2D.whiteTexture);
+                    break;
+            }
+
+            GUI.color = previous;
+        }
+
+        private bool DrawMainSidebarCategory(MainSidebarCategory category, bool expanded)
+        {
+            EnsureMainSidebarTextures();
+
+            GUILayout.Space(4f);
+
+            Rect headerRect = GUILayoutUtility.GetRect(1f, 34f, GUILayout.ExpandWidth(true));
+            bool headerHover = headerRect.Contains(Event.current.mousePosition);
+
+            if (expanded)
+            {
+                GUI.DrawTexture(headerRect, mainSidebarActiveTexture);
+                GUI.DrawTexture(new Rect(headerRect.x, headerRect.y + 5f, 2f, headerRect.height - 10f), mainSidebarActiveTexture);
+            }
+            else if (headerHover)
+            {
+                GUI.DrawTexture(headerRect, mainSidebarBgTexture);
+            }
+
+            Color iconColor = expanded ? SidebarAccent : UITheme.TextMuted;
+            Color textColor = expanded ? UITheme.TextHeader : UITheme.TextMuted;
+
+            DrawMainSidebarIcon(
+                new Rect(headerRect.x + 9f, headerRect.y + 8f, 17f, 17f),
+                category.Icon,
+                iconColor
+            );
+
+            var categoryStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleLeft,
+                fontSize = 10,
+                fontStyle = expanded ? FontStyle.Bold : FontStyle.Normal,
+                padding = new RectOffset(0, 0, 0, 0),
+                margin = new RectOffset(0, 0, 0, 0)
+            };
+            categoryStyle.normal.textColor = textColor;
+
+            GUI.Label(
+                new Rect(headerRect.x + 34f, headerRect.y, headerRect.width - 42f, headerRect.height),
+                category.Name,
+                categoryStyle
+            );
+
+            if (Event.current.type == EventType.MouseUp && headerHover)
+            {
+                Event.current.Use();
+                if (category.Tabs != null && category.Tabs.Length > 0)
+                {
+                    int selected = category.Tabs[0];
+                    if (!MainSidebarContainsTab(category, activeTab))
+                    {
+                        activeTab = selected;
+                        mainScrollPos = Vector2.zero;
+                    }
+                }
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool DrawMainSidebarTab(int tabIndex, string label)
+        {
+            Rect rowRect = GUILayoutUtility.GetRect(1f, 29f, GUILayout.ExpandWidth(true));
+            bool selected = activeTab == tabIndex;
+            bool hover = rowRect.Contains(Event.current.mousePosition);
+
+            if (selected)
+            {
+                GUI.DrawTexture(
+                    new Rect(rowRect.x + 8f, rowRect.y + 3f, 2f, rowRect.height - 6f),
+                    mainSidebarActiveTexture
+                );
+                GUI.DrawTexture(
+                    new Rect(rowRect.x + 10f, rowRect.y, rowRect.width - 10f, rowRect.height),
+                    mainSidebarActiveTexture
+                );
+            }
+            else if (hover)
+            {
+                GUI.DrawTexture(
+                    new Rect(rowRect.x + 10f, rowRect.y, rowRect.width - 10f, rowRect.height),
+                    mainSidebarBgTexture
+                );
+            }
+
+            var tabStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleLeft,
+                fontSize = 11,
+                fontStyle = selected ? FontStyle.Bold : FontStyle.Normal,
+                padding = new RectOffset(0, 0, 0, 0),
+                margin = new RectOffset(0, 0, 0, 0)
+            };
+            tabStyle.normal.textColor = selected ? UITheme.TextHeader : UITheme.TextMuted;
+
+            GUI.Label(
+                new Rect(rowRect.x + 27f, rowRect.y, rowRect.width - 35f, rowRect.height),
+                label,
+                tabStyle
+            );
+
+            if (Event.current.type == EventType.MouseUp && hover)
+            {
+                Event.current.Use();
+                if (activeTab != tabIndex)
+                {
+                    activeTab = tabIndex;
+                    mainScrollPos = Vector2.zero;
+                }
+                return true;
+            }
+
+            return false;
+        }
+
+        private void DrawMainSidebar()
+        {
+            EnsureMainSidebarCategories();
+            EnsureMainSidebarTextures();
+
+            GUILayout.BeginVertical(GUILayout.Width(190f));
+            GUILayout.Space(3f);
+
+            for (int c = 0; c < mainSidebarCategories.Length; c++)
+            {
+                MainSidebarCategory category = mainSidebarCategories[c];
+                bool expanded = MainSidebarContainsTab(category, activeTab);
+
+                DrawMainSidebarCategory(category, expanded);
+
+                if (expanded && category.Tabs != null)
+                {
+                    for (int t = 0; t < category.Tabs.Length; t++)
+                    {
+                        int tab = category.Tabs[t];
+                        DrawMainSidebarTab(tab, mainTabNames[tab]);
+                    }
+                }
+
+                // Разделитель именно МЕЖДУ категориями, а не между каждым пунктом.
+                if (c < mainSidebarCategories.Length - 1)
+                {
+                    GUILayout.Space(5f);
+                    Rect dividerRect = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true));
+                    GUI.DrawTexture(
+                        new Rect(dividerRect.x + 8f, dividerRect.y, dividerRect.width - 16f, 1f),
+                        mainSidebarLineTexture
+                    );
+                    GUILayout.Space(3f);
+                }
+            }
+
+            GUILayout.FlexibleSpace();
+
+            GUILayout.Space(5f);
+            var versionStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 10,
+                fontStyle = FontStyle.Normal,
+                padding = new RectOffset(0, 0, 0, 0),
+                margin = new RectOffset(0, 0, 0, 0)
+            };
+            versionStyle.normal.textColor = UITheme.TextMuted;
+            GUILayout.Label("DLC v2.0.3", versionStyle, GUILayout.Height(24f));
+
+            GUILayout.EndVertical();
+        }
+
 
         private bool savedEspState;
         private bool savedSelfState;
@@ -1216,69 +1524,497 @@ namespace ContentWarning
         public Rect ServerBrowserMenuRect = new Rect(600, 200, 560, 600);
         private void MainWindow(int windowID)
         {
-            // Фиксируем размер окна
+            // ============================================================
+            // WINDOW
+            // ============================================================
+
             MenuRect.width = 900f;
             MenuRect.height = 620f;
 
             GUILayout.BeginHorizontal();
 
             // ============================================================
-            //  ЛЕВЫЙ САЙДБАР — навигация
+            // SIDEBAR
             // ============================================================
-            GUILayout.BeginVertical(GUILayout.Width(160f));
-            GUILayout.Space(4f);
 
-            for (int i = 0; i < TAB_COUNT; i++)
+            const float sidebarWidth = 180f;
+            const float contentLeft = 10f;
+            const float iconSize = 14f;
+
+            GUILayout.BeginVertical(
+                GUILayout.Width(sidebarWidth),
+                GUILayout.ExpandHeight(true)
+            );
+
+            GUILayout.Space(5f);
+
+            // ============================================================
+            // CATEGORY STYLE
+            // ============================================================
+
+            GUIStyle categoryStyle = new GUIStyle(UITheme.Label)
             {
-                if (UITheme.DrawSidebarTab(mainTabNames[i], activeTab == i, 34f))
+                fontSize = 9,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                padding = new RectOffset(0, 0, 0, 0),
+                margin = new RectOffset(0, 0, 0, 0)
+            };
+
+            categoryStyle.normal.textColor = UITheme.TextMuted;
+
+            // ============================================================
+            // CATEGORY ICON
+            // ============================================================
+
+            System.Action<Rect, int, bool> DrawCategoryIcon = (rect, type, active) =>
+            {
+                Color oldColor = GUI.color;
+
+                GUI.color = active
+                    ? UITheme.Accent
+                    : new Color(0.48f, 0.52f, 0.62f, 0.90f);
+
+                float x = rect.x;
+                float y = rect.y;
+                float w = rect.width;
+                float h = rect.height;
+
+                float cx = x + w * 0.5f;
+                float cy = y + h * 0.5f;
+
+                // --------------------------------------------------------
+                // SELF — человек
+                // --------------------------------------------------------
+
+                if (type == 0)
                 {
-                    if (activeTab != i)
+                    GUI.DrawTexture(
+                        new Rect(cx - 2.5f, y + 1f, 5f, 5f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 5f, y + 7f, 10f, 5f),
+                        Texture2D.whiteTexture
+                    );
+                }
+
+                // --------------------------------------------------------
+                // LOBBY — три точки / группа
+                // --------------------------------------------------------
+
+                else if (type == 1)
+                {
+                    GUI.DrawTexture(
+                        new Rect(cx - 6f, cy - 2f, 4f, 4f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 2f, cy - 4f, 5f, 5f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx + 3f, cy - 2f, 4f, 4f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 6f, cy + 3f, 12f, 2f),
+                        Texture2D.whiteTexture
+                    );
+                }
+
+                // --------------------------------------------------------
+                // VISUALS — глаз
+                // --------------------------------------------------------
+
+                else if (type == 2)
+                {
+                    // Внешняя форма глаза
+                    GUI.DrawTexture(
+                        new Rect(
+                            cx - 6f,
+                            cy - 1f,
+                            12f,
+                            2f
+                        ),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(
+                            cx - 3f,
+                            cy - 4f,
+                            6f,
+                            2f
+                        ),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(
+                            cx - 3f,
+                            cy + 2f,
+                            6f,
+                            2f
+                        ),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(
+                            cx - 1.5f,
+                            cy - 1.5f,
+                            3f,
+                            3f
+                        ),
+                        Texture2D.whiteTexture
+                    );
+                }
+
+                // --------------------------------------------------------
+                // WORLD — куб
+                // --------------------------------------------------------
+
+                else if (type == 3)
+                {
+                    GUI.DrawTexture(
+                        new Rect(cx - 5f, cy - 5f, 10f, 2f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 5f, cy + 3f, 10f, 2f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 5f, cy - 5f, 2f, 10f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx + 3f, cy - 5f, 2f, 10f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 2f, cy - 2f, 4f, 4f),
+                        Texture2D.whiteTexture
+                    );
+                }
+
+                // --------------------------------------------------------
+                // TOOLS — крест / инструмент
+                // --------------------------------------------------------
+
+                else if (type == 4)
+                {
+                    GUI.DrawTexture(
+                        new Rect(cx - 1.5f, cy - 6f, 3f, 12f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 6f, cy - 1.5f, 12f, 3f),
+                        Texture2D.whiteTexture
+                    );
+                }
+
+                // --------------------------------------------------------
+                // MISC — шестерня/сетка
+                // --------------------------------------------------------
+
+                else if (type == 5)
+                {
+                    GUI.DrawTexture(
+                        new Rect(cx - 5f, cy - 5f, 10f, 10f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 2f, cy - 2f, 4f, 4f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 1f, cy - 7f, 2f, 3f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 1f, cy + 4f, 2f, 3f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx - 7f, cy - 1f, 3f, 2f),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.DrawTexture(
+                        new Rect(cx + 4f, cy - 1f, 3f, 2f),
+                        Texture2D.whiteTexture
+                    );
+                }
+
+                GUI.color = oldColor;
+            };
+
+            // ============================================================
+            // CATEGORY HEADER
+            // ============================================================
+
+            System.Action<string, int> DrawCategory = (title, iconType) =>
+            {
+                GUILayout.Space(10f);
+
+                Rect headerRect = GUILayoutUtility.GetRect(
+                    1f,
+                    21f,
+                    GUILayout.ExpandWidth(true)
+                );
+
+                // Единая X-позиция иконки
+                Rect iconRect = new Rect(
+                    headerRect.x + contentLeft,
+                    headerRect.y + 3f,
+                    iconSize,
+                    iconSize
+                );
+
+                // Текст категории
+                GUI.Label(
+                    new Rect(
+                        headerRect.x + contentLeft + 22f,
+                        headerRect.y,
+                        headerRect.width - contentLeft - 22f,
+                        headerRect.height
+                    ),
+                    title.ToUpperInvariant(),
+                    categoryStyle
+                );
+
+                DrawCategoryIcon(
+                    iconRect,
+                    iconType,
+                    false
+                );
+
+                // Линия категории
+                Color old = GUI.color;
+
+                GUI.color = new Color(
+                    0.13f,
+                    0.19f,
+                    0.30f,
+                    0.55f
+                );
+
+                GUI.DrawTexture(
+                    new Rect(
+                        headerRect.x + contentLeft,
+                        headerRect.yMax - 1f,
+                        headerRect.width - contentLeft * 2f,
+                        1f
+                    ),
+                    Texture2D.whiteTexture
+                );
+
+                GUI.color = old;
+            };
+
+            // ============================================================
+            // TAB WRAPPER
+            // ============================================================
+
+            System.Action<int, string> DrawTab = (tab, title) =>
+            {
+                // Все кнопки начинаются строго с одной позиции.
+                GUILayout.BeginHorizontal();
+
+                GUILayout.Space(contentLeft);
+
+                if (UITheme.DrawSidebarTab(
+                    title,
+                    activeTab == tab,
+                    31f))
+                {
+                    if (activeTab != tab)
                     {
-                        activeTab = i;
-                        mainScrollPos = Vector2.zero; // сброс скролла при смене вкладки
+                        activeTab = tab;
+                        mainScrollPos = Vector2.zero;
                     }
                 }
-            }
+
+                GUILayout.Space(contentLeft);
+
+                GUILayout.EndHorizontal();
+            };
+
+            // ============================================================
+            // SELF
+            // ============================================================
+
+            DrawCategory("Self", 0);
+
+            DrawTab(TAB_SELF, "Self");
+
+            // ============================================================
+            // LOBBY
+            // ============================================================
+
+            DrawCategory("Lobby", 1);
+
+            DrawTab(TAB_PLAYERS, "Players");
+            DrawTab(TAB_ROOM, "Room");
+            DrawTab(TAB_BROWSER, "Browser");
+
+            // ============================================================
+            // VISUALS
+            // ============================================================
+
+            DrawCategory("Visuals", 2);
+
+            DrawTab(TAB_ESP, "ESP");
+
+            // ============================================================
+            // WORLD
+            // ============================================================
+
+            DrawCategory("World", 3);
+
+            DrawTab(TAB_SPAWN, "Spawn");
+            DrawTab(TAB_GAME, "Game");
+
+            // ============================================================
+            // TOOLS
+            // ============================================================
+
+            DrawCategory("Tools", 4);
+
+            DrawTab(TAB_RAYCAST, "Raycast");
+
+            // ============================================================
+            // MISC
+            // ============================================================
+
+            DrawCategory("Misc", 5);
+
+            DrawTab(TAB_CRASH, "Crash");
+
+            // ============================================================
+            // BOTTOM
+            // ============================================================
 
             GUILayout.FlexibleSpace();
 
-            // Кнопка закрытия снизу
-            GUILayout.Space(6f);
-            if (UITheme.DrawButton("✕ Закрыть", 28f))
+            GUILayout.Space(3f);
+
+            UITheme.Divider(1f);
+
+            GUILayout.Space(3f);
+
+            GUIStyle versionStyle = new GUIStyle(UITheme.Label)
             {
-                MenuOpen = false;
-                UITheme.NotifyWindowClosed();
-            }
+                fontSize = 9,
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Normal,
+                padding = new RectOffset(0, 0, 0, 0),
+                margin = new RectOffset(0, 0, 0, 0)
+            };
+
+            versionStyle.normal.textColor = UITheme.TextMuted;
+
+            GUILayout.Label(
+                "DLC v2.0.3",
+                versionStyle,
+                GUILayout.Height(20f)
+            );
+
+            GUILayout.Space(3f);
 
             GUILayout.EndVertical();
+
+            // ============================================================
+            // SIDEBAR DIVIDER
+            // ============================================================
 
             UITheme.Divider(1f);
 
             // ============================================================
-            //  ПРАВАЯ ПАНЕЛЬ — содержимое активной вкладки
+            // CONTENT
             // ============================================================
-            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
 
-            mainScrollPos = GUILayout.BeginScrollView(mainScrollPos, GUILayout.ExpandHeight(true));
+            GUILayout.BeginVertical(
+                GUILayout.ExpandWidth(true),
+                GUILayout.ExpandHeight(true)
+            );
+
+            mainScrollPos = UITheme.BeginScrollView(
+                mainScrollPos,
+                GUILayout.ExpandWidth(true),
+                GUILayout.ExpandHeight(true)
+            );
 
             switch (activeTab)
             {
-                case TAB_SELF: DrawSelfTab(); break;
-                case TAB_PLAYERS: DrawPlayersTab(); break;
-                case TAB_ESP: DrawEspTab(); break;
-                case TAB_SPAWN: DrawSpawnTab(); break;
-                case TAB_ROOM: DrawRoomTa4b(); break;
-                case TAB_GAME: DrawGameTab(); break;
-                case TAB_RAYCAST: DrawRaycastTab(); break;
-                case TAB_CRASH: DrawCrashTab(); break;
-                case TAB_BROWSER: DrawBrowserTab(); break;
+                case TAB_SELF:
+                    DrawSelfTab();
+                    break;
+
+                case TAB_PLAYERS:
+                    DrawPlayersTab();
+                    break;
+
+                case TAB_ESP:
+                    DrawEspTab();
+                    break;
+
+                case TAB_SPAWN:
+                    DrawSpawnTab();
+                    break;
+
+                case TAB_ROOM:
+                    DrawRoomTa4b();
+                    break;
+
+                case TAB_GAME:
+                    DrawGameTab();
+                    break;
+
+                case TAB_RAYCAST:
+                    DrawRaycastTab();
+                    break;
+
+                case TAB_CRASH:
+                    DrawCrashTab();
+                    break;
+
+                case TAB_BROWSER:
+                    DrawBrowserTab();
+                    break;
             }
 
-            GUILayout.EndScrollView();
+            UITheme.EndScrollView();
+
             GUILayout.EndVertical();
+
             GUILayout.EndHorizontal();
 
-            GUI.DragWindow(new Rect(0, 0, 900, 22)); // таскаем только за заголовок
+            // ============================================================
+            // DRAG
+            // ============================================================
+
+            GUI.DragWindow(new Rect(
+                0f,
+                0f,
+                MenuRect.width,
+                22f
+            ));
         }
 
         private void Start()
@@ -1286,7 +2022,7 @@ namespace ContentWarning
             if (PhotonNetwork.NetworkingClient != null)
             {
                 PhotonNetwork.NetworkingClient.EventReceived += OnPhotonEvent;
-                 PhotonNetwork.NetworkingClient.EventReceived += OnPhotonEventRoom;
+                PhotonNetwork.NetworkingClient.EventReceived += OnPhotonEventRoom;
                 logger.LogInfo("📡 Подписка на Photon события активирована");
                 Notification.Success("Photon", "Sub. active");
             }
@@ -1702,7 +2438,7 @@ namespace ContentWarning
 
             UITheme.SectionLabel("Players");
 
-            aggroScrollPos = GUILayout.BeginScrollView(aggroScrollPos, GUILayout.Width(230), GUILayout.Height(150));
+            aggroScrollPos = UITheme.BeginScrollView(aggroScrollPos, GUILayout.Width(230), GUILayout.Height(150));
 
             if (allPlayers != null && allPlayers.Length > 0)
             {
@@ -1735,7 +2471,7 @@ namespace ContentWarning
                 GUILayout.Label("No players found", UITheme.Label);
             }
 
-            GUILayout.EndScrollView();
+            UITheme.EndScrollView();
 
             GUILayout.Space(5);
 
@@ -1917,7 +2653,7 @@ namespace ContentWarning
             Debug.Log("Room destroyed, all players disconnected!");
         }
 
-       
+
 
         private void DrawSelfTab()
         {
@@ -2053,7 +2789,7 @@ namespace ContentWarning
                 case DuplicateController.RayToolMode.Inspect:
                     GUILayout.Label("ЛКМ по объекту — покажет инфо ниже", UITheme.Label);
                     UITheme.Divider(5f);
-                    rayInspectScrollPos = GUILayout.BeginScrollView(rayInspectScrollPos, GUILayout.Height(150));
+                    rayInspectScrollPos = UITheme.BeginScrollView(rayInspectScrollPos, GUILayout.Height(150));
                     if (DuplicateController.LastInspectLines.Count == 0)
                     {
                         GUILayout.Label("Пока ничего не инспектировано", UITheme.Label);
@@ -2065,7 +2801,7 @@ namespace ContentWarning
                             GUILayout.Label(line, UITheme.Label);
                         }
                     }
-                    GUILayout.EndScrollView();
+                    UITheme.EndScrollView();
                     break;
 
                 case DuplicateController.RayToolMode.Freeze:
@@ -2076,7 +2812,7 @@ namespace ContentWarning
                     GUILayout.Label("ЛКМ в точку — заспавнить выбранный предмет", UITheme.Label);
                     UITheme.Divider(5f);
                     GUILayout.Label($"Выбрано: {itemList[selectedRaySpawnItemIndex]}", UITheme.Header);
-                    raySpawnScrollPos = GUILayout.BeginScrollView(raySpawnScrollPos, GUILayout.Height(150));
+                    raySpawnScrollPos = UITheme.BeginScrollView(raySpawnScrollPos, GUILayout.Height(150));
                     for (int i = 0; i < itemList.Length; i++)
                     {
                         bool isSelected = i == selectedRaySpawnItemIndex;
@@ -2088,7 +2824,7 @@ namespace ContentWarning
                         }
                     }
                     GUI.backgroundColor = Color.white;
-                    GUILayout.EndScrollView();
+                    UITheme.EndScrollView();
                     break;
 
                 case DuplicateController.RayToolMode.Grab:
@@ -2151,7 +2887,7 @@ namespace ContentWarning
             GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
 
             // --- Настройки модуля ---
-            espRightScroll = GUILayout.BeginScrollView(espRightScroll, GUILayout.Height(300f));
+            espRightScroll = UITheme.BeginScrollView(espRightScroll, GUILayout.Height(300f));
 
             switch (espSection)
             {
@@ -2162,7 +2898,7 @@ namespace ContentWarning
                 case 4: DrawEspAdvancedSection(); break;
             }
 
-            GUILayout.EndScrollView();
+            UITheme.EndScrollView();
 
             // --- Превью ---
             UITheme.Divider(8f);
@@ -2635,7 +3371,7 @@ namespace ContentWarning
 
 
 
-       
+
         private void ResetAllPositions()
         {
             labelPositions["Player"] = ESPLabelPosition.TopCenter;
@@ -2658,11 +3394,11 @@ namespace ContentWarning
 
 
 
-       
+
         // ==========================================
         // ===== ОБРАБОТКА ПОЗИЦИЙ =====
         // ==========================================
-       
+
 
         // ==========================================
 
@@ -2895,7 +3631,7 @@ namespace ContentWarning
             logger.LogInfo($"ESP Text Size: {size}");
         }
 
-     
+
 
         private void DrawGameTab()
         {
@@ -3180,7 +3916,7 @@ namespace ContentWarning
 
             // ===== ЛЕВАЯ КОЛОНКА: СПИСОК =====
             GUILayout.BeginVertical(GUILayout.Width(300));
-            playersScrollPos = GUILayout.BeginScrollView(playersScrollPos, GUILayout.Width(300), GUILayout.Height(360));
+            playersScrollPos = UITheme.BeginScrollView(playersScrollPos, GUILayout.Width(300), GUILayout.Height(360));
 
             if (playerCount > 0)
             {
@@ -3225,7 +3961,7 @@ namespace ContentWarning
                 GUILayout.Label("No players found", UITheme.Label);
             }
 
-            GUILayout.EndScrollView();
+            UITheme.EndScrollView();
             GUILayout.EndVertical();
 
             UITheme.Divider(1f);
@@ -3603,7 +4339,7 @@ namespace ContentWarning
             float scrollHeight, int columns = 4, float cellSize = 84f)
         {
             EnsureTileStyles();
-            scrollPos = GUILayout.BeginScrollView(scrollPos, GUILayout.Height(scrollHeight));
+            scrollPos = UITheme.BeginScrollView(scrollPos, GUILayout.Height(scrollHeight));
 
             for (int i = 0; i < names.Length; i++)
             {
@@ -3626,7 +4362,7 @@ namespace ContentWarning
                 }
             }
 
-            GUILayout.EndScrollView();
+            UITheme.EndScrollView();
         }
 
         // ============================================================
@@ -3671,7 +4407,7 @@ namespace ContentWarning
             GUILayout.Space(5);
 
             // ===== ВЫБОР МОНСТРА =====
-            monsterScrollPos = GUILayout.BeginScrollView(monsterScrollPos, GUILayout.Height(180));
+            monsterScrollPos = UITheme.BeginScrollView(monsterScrollPos, GUILayout.Height(180));
             for (int i = 0; i < monsterList.Length; i++)
             {
                 bool isSelected = selectedMonsterIndex == i;
@@ -3692,7 +4428,7 @@ namespace ContentWarning
                 }
                 GUI.backgroundColor = Color.gray;
             }
-            GUILayout.EndScrollView();
+            UITheme.EndScrollView();
 
             GUILayout.Space(5);
 
@@ -4029,7 +4765,7 @@ namespace ContentWarning
             fullPlayerInfoRect.height = 650;
 
             GUILayout.BeginVertical();
-            fullPlayerInfoScrollPos = GUILayout.BeginScrollView(fullPlayerInfoScrollPos, GUILayout.Width(530), GUILayout.Height(580));
+            fullPlayerInfoScrollPos = UITheme.BeginScrollView(fullPlayerInfoScrollPos, GUILayout.Width(530), GUILayout.Height(580));
 
             // Отображаем информацию с моноширинным шрифтом для сохранения форматирования
             GUIStyle monoStyle = new GUIStyle(GUI.skin.label);
@@ -4039,7 +4775,7 @@ namespace ContentWarning
 
             GUILayout.TextArea(currentFullPlayerInfo, monoStyle, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
 
-            GUILayout.EndScrollView();
+            UITheme.EndScrollView();
             GUILayout.EndVertical();
 
             UITheme.Divider(3f);
@@ -4344,7 +5080,7 @@ namespace ContentWarning
             UITheme.Divider(3f);
 
             // Список игроков в виде кнопок
-            playersInfoScrollPos = GUILayout.BeginScrollView(playersInfoScrollPos, GUILayout.Height(300));
+            playersInfoScrollPos = UITheme.BeginScrollView(playersInfoScrollPos, GUILayout.Height(300));
 
             foreach (var player in handler.players)
             {
@@ -4367,7 +5103,7 @@ namespace ContentWarning
                 }
             }
 
-            GUILayout.EndScrollView();
+            UITheme.EndScrollView();
         }
         // Для отображения полной информации в отдельном окне
         private bool showFullPlayerInfo = false;
@@ -4428,7 +5164,7 @@ namespace ContentWarning
                 }
             }
             GUILayout.EndVertical();
-           
+
             UITheme.Divider(10f);
             GUILayout.BeginVertical("box");
             UITheme.SectionLabel("DISCONNECT ALL PLAYERS", DangerAccent);
@@ -8072,7 +8808,7 @@ namespace ContentWarning
         /// <summary>
         /// Полная очистка состояния и фикс всех проблем при входе в комнату
         /// </summary>
-       
+
         // ============================================================
         //  ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ
         // ============================================================
@@ -8080,16 +8816,16 @@ namespace ContentWarning
         /// <summary>
         /// Фикс взаимодействий с предметами
         /// </summary>
-       
+
         /// <summary>
         /// Переподключение войса
         /// </summary>
-        
+
 
         /// <summary>
         /// Синхронизация локального игрока
         /// </summary>
-     
+
         /// <summary>
         /// Очистка глобального списка PhotonView от мёртвых объектов
         // ============================================================
@@ -8297,5 +9033,5 @@ namespace ContentWarning
         }
 
     }
-    
+
 }
