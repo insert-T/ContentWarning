@@ -12,7 +12,6 @@ namespace ContentWarning
         // ==========================================
         // ===== НАСТРОЙКИ =====
         // ==========================================
-        public static bool ShowPlayerBox = false;
         public static bool ShowPlayerCornerBox = false;
         public static bool ShowPlayerNames = true;
         public static bool ShowPlayerDistance = true;
@@ -211,8 +210,6 @@ namespace ContentWarning
                 Rect bounds = GetPlayerBounds(player, headPos);
                 Color color = CustomPlayerColor;
                 string name = GetPlayerName(player);
-
-                if (ShowPlayerBox) DrawBox(bounds, color);
                 if (ShowPlayerCornerBox) DrawCornerBox(bounds, color);
                 if (ShowPlayerTracers) DrawTracer(player.transform.position, color);
                 if (ShowPlayerSkeleton) DrawSkeleton(player, color);
