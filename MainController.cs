@@ -1,5 +1,7 @@
 ﻿using BepInEx.Logging;
+using Content.CommandPatcher;
 using Content.Manager;
+using ContentWarning.Network;
 using DefaultNamespace;
 using ExitGames.Client.Photon;
 using HarmonyLib;
@@ -12,12 +14,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
-using ContentWarning.Network;
 
 namespace ContentWarning
 {
     public class MainController : MonoBehaviour
     {
+
         public static ManualLogSource logger = BepInEx.Logging.Logger.CreateLogSource("INSERT.CC");
 
 
@@ -450,13 +452,11 @@ namespace ContentWarning
         private Vector2 aggroScrollPos = Vector2.zero;
 
         public bool espPlayerNames = true;
-        public bool espPlayerDistance = true;
         public bool espMonsterBox = false;
         public bool espMonsterCornerBox = false;
         public bool espMonsterNames = true;
-        public bool espMonsterDistance = true;
         public bool espMonsterTracers = false;
-        public float espMaxDistance = 999f;
+        private const float ESP_MAX_DISTANCE = 999f;
         public int espTextSize = 12;
 
         public bool disableRemoveMoney = false;
@@ -524,7 +524,7 @@ namespace ContentWarning
                 mainMenuIconTexture = CreateWatermarkTexture(
                     64,
                     64,
-                    14,
+                    16,
                     new Color(0.025f, 0.045f, 0.090f, 0.96f),
                     new Color(0.16f, 0.30f, 0.56f, 0.78f)
                 );
@@ -603,7 +603,7 @@ namespace ContentWarning
                 brandWatermarkTexture = CreateWatermarkTexture(
                     128,
                     32,
-                    7,
+                    9,
 
                     // Очень прозрачный тёмно-синий фон
                     new Color(
@@ -649,7 +649,7 @@ namespace ContentWarning
                 brandIWBadgeTexture = CreateWatermarkTexture(
                     64,
                     36,
-                    9,
+                    10,
 
                     // Почти прозрачная внутренняя заливка
                     new Color(
@@ -819,6 +819,10 @@ namespace ContentWarning
             Color background,
             Color border)
         {
+            textureWidth = Mathf.Max(8, textureWidth);
+            textureHeight = Mathf.Max(8, textureHeight);
+            radius = Mathf.Clamp(radius, 1, Mathf.Min(textureWidth, textureHeight) / 2);
+
             Texture2D texture = new Texture2D(
                 textureWidth,
                 textureHeight,
@@ -829,57 +833,49 @@ namespace ContentWarning
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.filterMode = FilterMode.Bilinear;
 
-            Color[] pixels = new Color[
-                textureWidth * textureHeight
-            ];
+            Color[] pixels = new Color[textureWidth * textureHeight];
+
+            float aa = 1.25f;
+            float innerRadius = Mathf.Max(0f, radius - aa);
+            float outerRadius = radius + aa;
 
             for (int py = 0; py < textureHeight; py++)
             {
                 for (int px = 0; px < textureWidth; px++)
                 {
-                    float left = px;
-                    float right = textureWidth - 1 - px;
-                    float top = py;
-                    float bottom = textureHeight - 1 - py;
+                    bool corner =
+                        (px < radius || px >= textureWidth - radius) &&
+                        (py < radius || py >= textureHeight - radius);
 
-                    bool inside =
-                        left >= radius ||
-                        right >= radius ||
-                        top >= radius ||
-                        bottom >= radius;
+                    float distance = 0f;
 
-                    Color pixel = background;
-
-                    if (!inside)
+                    if (corner)
                     {
-                        float cornerX = left < radius
-                            ? radius - left
-                            : right < radius
-                                ? radius - right
-                                : 0f;
+                        float cx = px < radius
+                            ? radius
+                            : textureWidth - radius - 1;
 
-                        float cornerY = top < radius
-                            ? radius - top
-                            : bottom < radius
-                                ? radius - bottom
-                                : 0f;
+                        float cy = py < radius
+                            ? radius
+                            : textureHeight - radius - 1;
 
-                        float distance = Mathf.Sqrt(
-                            cornerX * cornerX +
-                            cornerY * cornerY
-                        );
-
-                        if (distance > radius)
-                        {
-                            pixel = Color.clear;
-                        }
-                        else if (distance > radius - 1.2f)
-                        {
-                            pixel = border;
-                        }
+                        float dx = px - cx;
+                        float dy = py - cy;
+                        distance = Mathf.Sqrt(dx * dx + dy * dy);
                     }
 
-                    if (pixel.a > 0f)
+                    Color pixel;
+
+                    if (corner && distance > outerRadius)
+                    {
+                        pixel = Color.clear;
+                    }
+                    else if (corner && distance > innerRadius)
+                    {
+                        float t = Mathf.InverseLerp(outerRadius, innerRadius, distance);
+                        pixel = Color.Lerp(Color.clear, border, t);
+                    }
+                    else
                     {
                         bool edge =
                             px <= 0 ||
@@ -887,13 +883,10 @@ namespace ContentWarning
                             px >= textureWidth - 1 ||
                             py >= textureHeight - 1;
 
-                        if (edge)
-                            pixel = border;
+                        pixel = edge ? border : background;
                     }
 
-                    pixels[
-                        py * textureWidth + px
-                    ] = pixel;
+                    pixels[py * textureWidth + px] = pixel;
                 }
             }
 
@@ -928,45 +921,12 @@ namespace ContentWarning
         }
 
         // ==========================================
-        // ===== НАСТРОЙКИ ПОЗИЦИЙ ESP =====
+        // ===== ФИКСИРОВАННЫЕ НАСТРОЙКИ ESP =====
+        // Позиционирование лейблов и пользовательские цвета
+        // больше не настраиваются через меню.
         // ==========================================
-        private enum ESPLabelPosition
-        {
-            TopCenter,
-            TopLeft,
-            TopRight,
-            BottomCenter,
-            BottomLeft,
-            BottomRight,
-            CenterLeft,
-            CenterRight,
-            Custom
-        }
 
-        // Текущие позиции для каждого типа
-        private ESPLabelPosition playerLabelPosition = ESPLabelPosition.TopCenter;
-        private ESPLabelPosition monsterLabelPosition = ESPLabelPosition.TopCenter;
-        private ESPLabelPosition itemLabelPosition = ESPLabelPosition.TopCenter;
-
-        // Для режима Custom (смещение)
-        private Vector2 playerCustomOffset = new Vector2(0, -20);
-        private Vector2 monsterCustomOffset = new Vector2(0, -20);
-        private Vector2 itemCustomOffset = new Vector2(0, -20);
-
-        // Для перетаскивания
-        private bool isDragging = false;
-        private string draggingType = "";
-        private Vector2 dragStartMouse;
-        private Vector2 dragStartOffset;
-        private Vector2 lastMousePosition;
-        private bool showDragHint = false;
-        private float dragHintTimer = 0f;
-
-        // Настройки позиций для каждого типа отдельно
-        private Dictionary<string, ESPLabelPosition> labelPositions = new Dictionary<string, ESPLabelPosition>();
-        private Dictionary<string, Vector2> customOffsets = new Dictionary<string, Vector2>();
-
-        // Цвета ESP (те же названия что и в ESPRenderer)
+        // Цвета ESP остаются фиксированными. Они используются напрямую ESPRenderer.
         public Color espPlayerColor = new Color(1f, 0.41f, 0.71f);
         public Color espMonsterColor = Color.red;
         public Color espItemColor = Color.yellow;
@@ -977,11 +937,6 @@ namespace ContentWarning
         public Color espVideoCameraColor = new Color(0.35f, 0.63f, 1f);
         public Color espRescueHookColor = new Color(0.35f, 0.63f, 1f);
         public Color espAggroColor = new Color(1f, 0.5f, 0f);
-
-        // Для выбора цвета
-        private Color selectedColor = Color.white;
-        private string selectedColorTarget = "";
-        private bool showColorPicker = false;
 
         private void SyncESPColors()
         {
@@ -995,6 +950,7 @@ namespace ContentWarning
             ESPRenderer.SetVideoCameraColor(espVideoCameraColor);
             ESPRenderer.SetRescueHookColor(espRescueHookColor);
         }
+
         // ============================================================
         //  ОКНО ПОДКЛЮЧЕНИЯ К ЛОББИ
         // ============================================================
@@ -1363,7 +1319,7 @@ namespace ContentWarning
                     1,
                     MenuRect,
                     MainWindow,
-                    "Insightware | INSERT",
+                    "",
                     UITheme.Window()
                 );
             }
@@ -1913,6 +1869,27 @@ namespace ContentWarning
         {
             // Иконка продукта в левом верхнем углу окна.
             DrawMainMenuIcon();
+            GUIStyle mainMenuBrandStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleLeft,
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                padding = new RectOffset(0, 0, 0, 0),
+                margin = new RectOffset(0, 0, 0, 0)
+            };
+
+            mainMenuBrandStyle.normal.textColor = new Color(
+                0.78f,
+                0.84f,
+                0.98f,
+                0.96f
+            );
+
+            GUI.Label(
+                new Rect(36f, 0f, 100f, 30f),
+                "Insightware",
+                mainMenuBrandStyle
+            );
 
             // ============================================================
             // WINDOW
@@ -2406,9 +2383,11 @@ namespace ContentWarning
                 22f
             ));
         }
-
+        private bool antiKick = true;
         private void Start()
         {
+            AntiKickShield.SetEnabled(antiKick);
+            ESPRenderer.SetMaxDistance(ESP_MAX_DISTANCE);
             if (PhotonNetwork.NetworkingClient != null)
             {
                 PhotonNetwork.NetworkingClient.EventReceived += OnPhotonEvent;
@@ -3390,7 +3369,17 @@ namespace ContentWarning
                 infOxy = newInfOxy;
                 logger.LogInfo($"Infinite Oxygen: {(infOxy ? "ON" : "OFF")}");
             }
+            bool newInfBattery = UITheme.DrawToggleButton(
+    "Infinite Battery",
+    infBattery,
+    30f
+);
 
+            if (newInfBattery != infBattery)
+            {
+                infBattery = newInfBattery;
+                logger.LogInfo($"Infinite Battery: {(infBattery ? "ON" : "OFF")}");
+            }
             bool newNoDeathPenalty = UITheme.DrawToggleButton("No Death Penalty", noDeathPenalty, 30f);
             if (newNoDeathPenalty != noDeathPenalty)
             {
@@ -3557,6 +3546,21 @@ namespace ContentWarning
             GUILayout.BeginVertical(GUILayout.Width(325f));
 
             UITheme.SectionLabel("PROTECTION");
+            bool newAntiKick = UITheme.DrawToggleButton(
+    "Anti-Kick",
+    antiKick,
+    30f
+);
+
+            if (newAntiKick != antiKick)
+            {
+                antiKick = newAntiKick;
+                AntiKickShield.SetEnabled(antiKick);
+
+                logger.LogInfo(
+                    $"Anti-Kick: {(antiKick ? "ON" : "OFF")}"
+                );
+            }
 
             bool newAntiShock = UITheme.DrawToggleButton("Anti-Shock", antiShock, 30f);
             if (newAntiShock != antiShock)
@@ -3780,6 +3784,16 @@ namespace ContentWarning
                     selected
                 );
 
+                // ---------------------------------------------------------
+                // MODE TEXT
+                // ---------------------------------------------------------
+                // ВАЖНО: GUI.color до этого содержит прозрачность фона
+                // ячейки. Поэтому перед текстом обязательно сбрасываем его.
+                // Иначе белый текст становится почти невидимым.
+                // ---------------------------------------------------------
+
+                GUI.color = Color.white;
+
                 GUIStyle modeStyle = new GUIStyle(UITheme.Label)
                 {
                     alignment = TextAnchor.MiddleLeft,
@@ -3789,16 +3803,23 @@ namespace ContentWarning
                     margin = new RectOffset(0, 0, 0, 0)
                 };
 
-                modeStyle.normal.textColor = selected
-                    ? UITheme.TextHeader
-                    : UITheme.TextMuted;
+                modeStyle.normal.textColor = Color.white;
+                modeStyle.hover.textColor = Color.white;
+                modeStyle.active.textColor = Color.white;
+                modeStyle.focused.textColor = Color.white;
 
                 GUI.Label(
-                    new Rect(cell.x + 29f, cell.y, cell.width - 34f, cell.height),
+                    new Rect(
+                        cell.x + 29f,
+                        cell.y,
+                        cell.width - 34f,
+                        cell.height
+                    ),
                     rayModeNames[i],
                     modeStyle
                 );
 
+                // Возвращаем цвет фона ячейки для дальнейшей отрисовки.
                 GUI.color = oldColor;
 
                 if (Event.current.type == EventType.MouseUp && hover)
@@ -4007,576 +4028,258 @@ namespace ContentWarning
         }
 
 
-        private int espSelectedTab = 0;
-        private int espSection = 0;
-        private static readonly string[] espSectionNames = { "Players", "Monsters", "Items", "Colors", "Advanced" };
-        private Vector2 espRightScroll = Vector2.zero;
-        // Увеличь размер окна, чтобы влезло превью (подбери под себя)
-
         private Vector2 espScrollPos = Vector2.zero;
-        private bool espSectionPlayers = true;
-        private bool espSectionMonsters = true;
-        private bool espSectionItems = true;
-        private bool espSectionColors = false;
-        private bool espSectionAdvanced = false;
+
+        private bool DrawEspToggle(string label, bool value, float width = 155f, float height = 27f)
+        {
+            GUILayout.BeginVertical(GUILayout.Width(width));
+            bool result = UITheme.DrawToggleButton(label, value, height);
+            GUILayout.EndVertical();
+            return result;
+        }
+
+        private bool DrawEspAction(string label, float width = 86f, float height = 25f)
+        {
+            GUILayout.BeginVertical(GUILayout.Width(width));
+            bool clicked = UITheme.DrawButton(label, height);
+            GUILayout.EndVertical();
+            return clicked;
+        }
+
+        private void DrawEspSection(string title, string subtitle = null)
+        {
+            UITheme.SectionLabel(title);
+            if (!string.IsNullOrEmpty(subtitle))
+                GUILayout.Label(subtitle, UITheme.Label, GUILayout.Height(15f));
+            UITheme.Divider(5f);
+        }
+
+        private void DrawEspTwoToggles(
+            string leftLabel, ref bool leftValue,
+            string rightLabel, ref bool rightValue)
+        {
+            GUILayout.BeginHorizontal();
+
+            bool nextLeft = DrawEspToggle(leftLabel, leftValue, 150f, 26f);
+            if (nextLeft != leftValue)
+            {
+                leftValue = nextLeft;
+                SyncESPSettings();
+            }
+
+            GUILayout.Space(5f);
+
+            bool nextRight = DrawEspToggle(rightLabel, rightValue, 150f, 26f);
+            if (nextRight != rightValue)
+            {
+                rightValue = nextRight;
+                SyncESPSettings();
+            }
+
+            GUILayout.EndHorizontal();
+        }
 
         private void DrawEspTab()
         {
-            if (EspMenuRect.width < 100f) EspMenuRect.width = 780f;
-            if (EspMenuRect.height < 100f) EspMenuRect.height = 560f;
-
-            GUILayout.BeginHorizontal();
-
             // ============================================================
-            // ЛЕВАЯ ПАНЕЛЬ — список модулей
+            // ESP — CLEAN CONTROL PANEL
+            // Без позиционирования лейблов, настройки цветов и ползунка
+            // дистанции. Дальность ESP всегда фиксирована на максимуме.
             // ============================================================
-            GUILayout.BeginVertical(GUILayout.Width(160f));
-            GUILayout.Space(4f);
 
-            for (int i = 0; i < espSectionNames.Length; i++)
-            {
-                // Помечаем галочкой те модули, что сейчас включены — чтобы было видно статус не заходя внутрь
-                string label = espSectionNames[i];
-                if (IsEspSectionEnabled(i)) label = "●" + label;
-                else label = "○" + label;
+            EspMenuRect.width = Mathf.Max(EspMenuRect.width, 700f);
+            EspMenuRect.height = Mathf.Max(EspMenuRect.height, 500f);
 
-                if (UITheme.DrawSidebarTab(label, espSection == i, 32f))
-                {
-                    espSection = i;
-                }
-            }
+            int activeTargets = 0;
+            if (espPlayers) activeTargets++;
+            if (espMonsters) activeTargets++;
+            if (espItems) activeTargets++;
+
+            // Гарантируем максимальную дальность каждый кадр меню.
+            ESPRenderer.SetMaxDistance(ESP_MAX_DISTANCE);
+
+            GUILayout.BeginHorizontal(GUILayout.Height(32f));
+
+            GUILayout.BeginVertical();
+            GUILayout.Label("ESP", UITheme.Header, GUILayout.Height(18f));
+            GUILayout.Label("Targets and display controls", UITheme.Label, GUILayout.Height(14f));
+            GUILayout.EndVertical();
 
             GUILayout.FlexibleSpace();
+
+            GUI.color = activeTargets > 0 ? UITheme.Accent : UITheme.TextMuted;
+            GUILayout.Label(
+                $"{activeTargets}/3 TARGETS",
+                UITheme.Label,
+                GUILayout.Width(86f),
+                GUILayout.Height(20f)
+            );
+            GUI.color = Color.white;
+
+            GUILayout.EndHorizontal();
+            UITheme.Divider(6f);
+
+            espScrollPos = UITheme.BeginScrollView(
+                espScrollPos,
+                GUILayout.ExpandWidth(true),
+                GUILayout.ExpandHeight(true)
+            );
+
+            GUILayout.BeginHorizontal(GUILayout.ExpandWidth(true));
+
+            // ============================================================
+            // LEFT COLUMN — TARGETS / BASIC DISPLAY
+            // ============================================================
+            GUILayout.BeginVertical(GUILayout.Width(330f));
+
+            DrawEspSection("TARGETS", "Choose which entities should be rendered.");
+            GUILayout.BeginHorizontal();
+
+            bool p = DrawEspToggle("Players", espPlayers, 100f, 27f);
+            if (p != espPlayers) { espPlayers = p; SyncESPSettings(); }
+
+            GUILayout.Space(5f);
+
+            bool m = DrawEspToggle("Monsters", espMonsters, 100f, 27f);
+            if (m != espMonsters) { espMonsters = m; SyncESPSettings(); }
+
+            GUILayout.Space(5f);
+
+            bool it = DrawEspToggle("Items", espItems, 100f, 27f);
+            if (it != espItems) { espItems = it; SyncESPSettings(); }
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(8f);
+            DrawEspSection("PLAYERS");
+            if (DrawEspToggle("Names", espPlayerNames, 205f, 27f) != espPlayerNames)
+            {
+                espPlayerNames = !espPlayerNames;
+                SyncESPSettings();
+            }
+
+            GUILayout.Space(7f);
+            DrawEspSection("MONSTERS");
+            if (DrawEspToggle("Names", espMonsterNames, 205f, 27f) != espMonsterNames)
+            {
+                espMonsterNames = !espMonsterNames;
+                SyncESPSettings();
+            }
+
+            GUILayout.Space(6f);
+            DrawEspTwoToggles(
+                "Tracers", ref espMonsterTracers,
+                "Aggro", ref espAggro
+            );
+
             GUILayout.EndVertical();
 
-            UITheme.Divider(1f);
+            GUILayout.Space(10f);
+
+            // separator
+            Rect separatorRect = GUILayoutUtility.GetRect(
+                1f,
+                1f,
+                GUILayout.Width(1f),
+                GUILayout.ExpandHeight(true)
+            );
+            Color oldSeparator = GUI.color;
+            GUI.color = new Color(0.18f, 0.25f, 0.38f, 0.30f);
+            GUI.DrawTexture(
+                new Rect(separatorRect.x, separatorRect.y, 1f, separatorRect.height),
+                Texture2D.whiteTexture
+            );
+            GUI.color = oldSeparator;
+
+            GUILayout.Space(10f);
 
             // ============================================================
-            // ПРАВАЯ ПАНЕЛЬ — настройки выбранного + превью снизу
+            // RIGHT COLUMN — BOX / TEXT / PRESETS
             // ============================================================
-            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+            GUILayout.BeginVertical(GUILayout.Width(330f));
 
-            // --- Настройки модуля ---
-            espRightScroll = UITheme.BeginScrollView(espRightScroll, GUILayout.Height(300f));
+            DrawEspSection("BOX STYLE", "Monster box rendering.");
+            GUILayout.BeginHorizontal();
 
-            switch (espSection)
+            bool full = DrawEspToggle("Full", espMonsterBox, 96f, 26f);
+            if (full != espMonsterBox)
             {
-                case 0: DrawEspPlayersSection(); break;
-                case 1: DrawEspMonstersSection(); break;
-                case 2: DrawEspItemsSection(); break;
-                case 3: DrawEspColorsSection(); break;
-                case 4: DrawEspAdvancedSection(); break;
+                espMonsterBox = full;
+                if (full) espMonsterCornerBox = false;
+                SyncESPSettings();
             }
+
+            GUILayout.Space(4f);
+
+            bool corner = DrawEspToggle("Corner", espMonsterCornerBox, 96f, 26f);
+            if (corner != espMonsterCornerBox)
+            {
+                espMonsterCornerBox = corner;
+                if (corner) espMonsterBox = false;
+                SyncESPSettings();
+            }
+
+            GUILayout.Space(4f);
+
+            bool none = DrawEspToggle("None", !espMonsterBox && !espMonsterCornerBox, 96f, 26f);
+            if (none && (espMonsterBox || espMonsterCornerBox))
+            {
+                espMonsterBox = false;
+                espMonsterCornerBox = false;
+                SyncESPSettings();
+            }
+
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10f);
+            DrawEspSection("TEXT", "Label size and fixed maximum ESP range.");
+
+            GUILayout.BeginHorizontal(GUILayout.Height(27f));
+            GUILayout.Label("Text Size", UITheme.Label, GUILayout.Width(70f));
+            int nextSize = Mathf.RoundToInt(
+                GUILayout.HorizontalSlider(espTextSize, 8f, 24f, GUILayout.ExpandWidth(true))
+            );
+            GUILayout.Label(espTextSize.ToString(), UITheme.Label, GUILayout.Width(34f));
+            if (nextSize != espTextSize)
+            {
+                espTextSize = nextSize;
+                UpdateESPTextSize(espTextSize);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(8f);
+            DrawEspSection("PRESETS", "Apply a complete ESP configuration.");
+            GUILayout.BeginHorizontal();
+            if (DrawEspAction("All", 68f)) ApplyEspPreset(0);
+            if (DrawEspAction("Loot", 68f)) ApplyEspPreset(1);
+            if (DrawEspAction("Combat", 78f)) ApplyEspPreset(2);
+            if (DrawEspAction("Clear", 68f)) ApplyEspPreset(3);
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(7f);
+            if (DrawEspAction("Reset ESP", 110f, 25f))
+                ApplyEspPreset(3);
+
+            GUILayout.EndVertical();
+
+            GUILayout.EndHorizontal();
 
             UITheme.EndScrollView();
-
-            // --- Превью ---
-            UITheme.Divider(8f);
-            UITheme.SectionLabel("Preview");
-            Rect previewRect = DrawLivePreview(-1);
-
-            GUILayout.EndVertical();
-            GUILayout.EndHorizontal();
-
-            HandleDragging(previewRect);
             GUI.DragWindow();
         }
-
-        // Помощник для статуса в сайдбаре: включён ли модуль
-        private bool IsEspSectionEnabled(int i)
-        {
-            switch (i)
-            {
-                case 0: return espPlayers;
-                case 1: return espMonsters;
-                case 2: return espItems;
-                case 3: return true;
-                case 4: return true;
-                default: return false;
-            }
-        }
-        // ============================================================
-        // ===== ПОЗИЦИЯ ЛЕЙБЛОВ =====
-        // ============================================================
-        private ESPLabelPosition DrawPositionSelector(ESPLabelPosition current, string type)
-        {
-            string[] positionNames = Enum.GetNames(typeof(ESPLabelPosition));
-            int currentIndex = (int)current;
-
-            int cols = 3;
-            int rows = Mathf.CeilToInt(positionNames.Length / (float)cols);
-
-            for (int row = 0; row < rows; row++)
-            {
-                GUILayout.BeginHorizontal();
-                for (int col = 0; col < cols; col++)
-                {
-                    int index = row * cols + col;
-                    if (index >= positionNames.Length) break;
-
-                    bool isSelected = currentIndex == index;
-                    string buttonText = positionNames[index];
-
-                    // Укорачиваем для компактности
-                    if (buttonText.Length > 10)
-                        buttonText = buttonText.Replace("Center", "C").Replace("Left", "L").Replace("Right", "R");
-
-                    GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
-                    if (UITheme.DrawButton(buttonText, 24f))
-                    {
-                        ESPLabelPosition newPos = (ESPLabelPosition)index;
-                        if (newPos != ESPLabelPosition.Custom)
-                        {
-                            if (customOffsets.ContainsKey(type))
-                                customOffsets[type] = Vector2.zero;
-                        }
-                        if (labelPositions.ContainsKey(type))
-                            labelPositions[type] = newPos;
-                        GUI.backgroundColor = Color.gray;
-                        return newPos;
-                    }
-                    GUI.backgroundColor = Color.gray;
-                }
-                GUILayout.EndHorizontal();
-            }
-
-            return current;
-        }
-
-        // ============================================================
-        // ===== ПРЕВЬЮ =====
-        // ============================================================
-        private Rect DrawLivePreview(int currentTab)
-        {
-            Rect previewRect = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none,
-                GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-            if (previewRect.width <= 0 || previewRect.height <= 0) return previewRect;
-
-            // Фон
-            GUI.color = new Color(0.08f, 0.07f, 0.12f, 1f);
-            GUI.DrawTexture(previewRect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-
-            Vector2 center = new Vector2(previewRect.x + previewRect.width / 2,
-                                         previewRect.y + previewRect.height / 2);
-            float w = 80f, h = 160f;
-            Rect targetRect = new Rect(center.x - w / 2, center.y - h / 2, w, h);
-            Vector2 headPos = new Vector2(center.x, targetRect.y + 10f);
-
-            // Игрок
-            if (espPlayers)
-            {
-                string label = "";
-                if (espPlayerNames) label += "Player123";
-                if (espPlayerDistance) label += "[12m]";
-                if (!string.IsNullOrEmpty(label))
-                {
-                    Vector2 lp = GetLabelPosition(headPos, targetRect, playerLabelPosition, playerCustomOffset);
-                    ESPStyle.DrawStyled(lp, label, espPlayerColor);
-                }
-            }
-
-            // Монстр — рисуем рядом справа, чтобы видеть оба
-            if (espMonsters)
-            {
-                Rect mRect = new Rect(targetRect.x + 140f, targetRect.y, w, h);
-                Color mc = espMonsterColor;
-
-                if (espMonsterBox) ESPRenderer.DrawBox(mRect, mc, 1.5f);
-                else if (espMonsterCornerBox) ESPRenderer.DrawCornerBox(mRect, mc, 1.5f, 12f);
-
-                if (espMonsterTracers)
-                {
-                    Vector2 bottom = new Vector2(mRect.center.x, previewRect.yMax);
-                    ESPRenderer.DrawLine(bottom, new Vector2(mRect.center.x, mRect.yMax), mc, 2f);
-                }
-
-                string label = "";
-                if (espMonsterNames) label += "Monster";
-                if (espMonsterDistance) label += "[34m]";
-                if (!string.IsNullOrEmpty(label))
-                {
-                    Vector2 mHead = new Vector2(mRect.center.x, mRect.y + 10f);
-                    Vector2 lp = GetLabelPosition(mHead, mRect, monsterLabelPosition, monsterCustomOffset);
-                    ESPStyle.DrawStyled(lp, label, mc);
-                }
-
-                if (espAggro)
-                {
-                    Vector2 aggroPos = new Vector2(mRect.center.x, mRect.y + 20f);
-                    ESPStyle.DrawLabel(aggroPos, "YOU 5m", espAggroColor, true);
-                }
-            }
-
-            // Предмет — снизу слева
-            if (espItems)
-            {
-                float itemSize = 30f;
-                Rect itemRect = new Rect(targetRect.x - 120f, targetRect.yMax - itemSize, itemSize, itemSize);
-                ESPRenderer.DrawBox(itemRect, espItemColor, 1.5f);
-
-                string label = "Scrap [$45] [5m]";
-                Vector2 itemHead = new Vector2(itemRect.center.x, itemRect.y);
-                Vector2 lp = GetLabelPosition(itemHead, itemRect, itemLabelPosition, itemCustomOffset);
-                ESPStyle.DrawStyled(lp, label, espItemColor);
-            }
-
-            // Подсказка
-            GUI.color = new Color(1f, 1f, 1f, 0.25f);
-            GUIStyle hintStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 10,
-                alignment = TextAnchor.LowerCenter
-            };
-            GUI.Label(new Rect(previewRect.x, previewRect.yMax - 22, previewRect.width, 20),
-                "Drag label → custom position | Right-click → reset", hintStyle);
-            GUI.color = Color.white;
-
-            return previewRect;
-        }
-
-        // ============================================================
-        // ===== ПОЛУЧЕНИЕ ПОЗИЦИИ ЛЕЙБЛА =====
-        // ============================================================
-        private Vector2 GetLabelPosition(Vector2 basePos, Rect targetRect, ESPLabelPosition position, Vector2 customOffset)
-        {
-            float offsetX = 0, offsetY = 0;
-            float labelHeight = 20f;
-            float padding = 6f;
-
-            switch (position)
-            {
-                case ESPLabelPosition.TopCenter:
-                    offsetX = 0;
-                    offsetY = -labelHeight - padding;
-                    break;
-                case ESPLabelPosition.TopLeft:
-                    offsetX = -targetRect.width / 2 - padding;
-                    offsetY = -labelHeight - padding;
-                    break;
-                case ESPLabelPosition.TopRight:
-                    offsetX = targetRect.width / 2 + padding;
-                    offsetY = -labelHeight - padding;
-                    break;
-                case ESPLabelPosition.BottomCenter:
-                    offsetX = 0;
-                    offsetY = targetRect.height / 2 + labelHeight + padding;
-                    break;
-                case ESPLabelPosition.BottomLeft:
-                    offsetX = -targetRect.width / 2 - padding;
-                    offsetY = targetRect.height / 2 + labelHeight + padding;
-                    break;
-                case ESPLabelPosition.BottomRight:
-                    offsetX = targetRect.width / 2 + padding;
-                    offsetY = targetRect.height / 2 + labelHeight + padding;
-                    break;
-                case ESPLabelPosition.CenterLeft:
-                    offsetX = -targetRect.width / 2 - padding;
-                    offsetY = 0;
-                    break;
-                case ESPLabelPosition.CenterRight:
-                    offsetX = targetRect.width / 2 + padding;
-                    offsetY = 0;
-                    break;
-                case ESPLabelPosition.Custom:
-                    return basePos + customOffset;
-            }
-
-            return new Vector2(basePos.x + offsetX, basePos.y + offsetY);
-        }
-
-        // ============================================================
-        // ===== ПЕРЕТАСКИВАНИЕ =====
-        // ============================================================
-        private void HandleDragging(Rect previewRect)
-        {
-            Event e = Event.current;
-            Vector2 mousePos = e.mousePosition;
-
-            if (!previewRect.Contains(mousePos))
-            {
-                if (isDragging)
-                {
-                    isDragging = false;
-                    draggingType = "";
-                }
-                return;
-            }
-
-            string currentType = GetCurrentESPType();
-            if (string.IsNullOrEmpty(currentType))
-            {
-                if (e.type == EventType.MouseDown) return;
-            }
-
-            // === ПРАВАЯ КНОПКА - СБРОС ===
-            if (e.type == EventType.MouseDown && e.button == 1 && !string.IsNullOrEmpty(currentType))
-            {
-                Vector2 center = new Vector2(previewRect.x + previewRect.width / 2, previewRect.y + previewRect.height / 2);
-                float hitRadius = 60f;
-
-                if (Vector2.Distance(mousePos, center) < hitRadius)
-                {
-                    switch (currentType)
-                    {
-                        case "Player":
-                            playerLabelPosition = ESPLabelPosition.TopCenter;
-                            playerCustomOffset = Vector2.zero;
-                            labelPositions["Player"] = ESPLabelPosition.TopCenter;
-                            customOffsets["Player"] = Vector2.zero;
-                            break;
-                        case "Monster":
-                            monsterLabelPosition = ESPLabelPosition.TopCenter;
-                            monsterCustomOffset = Vector2.zero;
-                            labelPositions["Monster"] = ESPLabelPosition.TopCenter;
-                            customOffsets["Monster"] = Vector2.zero;
-                            break;
-                        case "Item":
-                            itemLabelPosition = ESPLabelPosition.TopCenter;
-                            itemCustomOffset = Vector2.zero;
-                            labelPositions["Item"] = ESPLabelPosition.TopCenter;
-                            customOffsets["Item"] = Vector2.zero;
-                            break;
-                    }
-                    Notification.Info("ESP", "Position reset!", NotificationDuration.sh);
-                    e.Use();
-                    return;
-                }
-            }
-
-            // === ЛЕВАЯ КНОПКА - НАЧАЛО ПЕРЕТАСКИВАНИЯ ===
-            if (e.type == EventType.MouseDown && e.button == 0 && !isDragging && !string.IsNullOrEmpty(currentType))
-            {
-                Vector2 center = new Vector2(previewRect.x + previewRect.width / 2, previewRect.y + previewRect.height / 2);
-                float hitRadius = 60f;
-
-                if (Vector2.Distance(mousePos, center) < hitRadius)
-                {
-                    isDragging = true;
-                    draggingType = currentType;
-                    dragStartMouse = mousePos;
-
-                    switch (currentType)
-                    {
-                        case "Player":
-                            dragStartOffset = playerCustomOffset;
-                            playerLabelPosition = ESPLabelPosition.Custom;
-                            labelPositions["Player"] = ESPLabelPosition.Custom;
-                            break;
-                        case "Monster":
-                            dragStartOffset = monsterCustomOffset;
-                            monsterLabelPosition = ESPLabelPosition.Custom;
-                            labelPositions["Monster"] = ESPLabelPosition.Custom;
-                            break;
-                        case "Item":
-                            dragStartOffset = itemCustomOffset;
-                            itemLabelPosition = ESPLabelPosition.Custom;
-                            labelPositions["Item"] = ESPLabelPosition.Custom;
-                            break;
-                    }
-
-                    e.Use();
-                }
-            }
-
-            // === ПЕРЕТАСКИВАНИЕ ===
-            if (e.type == EventType.MouseDrag && isDragging && draggingType == currentType)
-            {
-                Vector2 delta = mousePos - dragStartMouse;
-                Vector2 newOffset = dragStartOffset + delta;
-
-                switch (currentType)
-                {
-                    case "Player":
-                        playerCustomOffset = newOffset;
-                        customOffsets["Player"] = newOffset;
-                        break;
-                    case "Monster":
-                        monsterCustomOffset = newOffset;
-                        customOffsets["Monster"] = newOffset;
-                        break;
-                    case "Item":
-                        itemCustomOffset = newOffset;
-                        customOffsets["Item"] = newOffset;
-                        break;
-                }
-
-                e.Use();
-            }
-
-            // === ОТПУСКАНИЕ ===
-            if (e.type == EventType.MouseUp && e.button == 0 && isDragging)
-            {
-                isDragging = false;
-                draggingType = "";
-                e.Use();
-            }
-        }
-
-        // ============================================================
-        // ===== ОПРЕДЕЛЕНИЕ ТЕКУЩЕГО ТИПА ESP =====
-        // ============================================================
-        private string GetCurrentESPType()
-        {
-            int currentTab = espSelectedTab;
-
-            if (currentTab == 0 && espPlayers) return "Player";
-            if (currentTab == 1 && espMonsters) return "Monster";
-            if (currentTab == 2 && espItems) return "Item";
-
-            return "";
-        }
-        private void DrawColorPickerInline()
-        {
-            GUILayout.BeginVertical("box");
-
-            UITheme.SectionLabel($"Editing: {selectedColorTarget}");
-
-            // Отображаем текущий цвет
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Current:", UITheme.Label, GUILayout.Width(60));
-            GUI.color = selectedColor;
-            GUILayout.Box("", GUILayout.Height(25), GUILayout.Width(50));
-            GUI.color = Color.white;
-            GUILayout.Label(ColorToHex(selectedColor), UITheme.Label);
-            GUILayout.EndHorizontal();
-
-            // HSL слайдеры
-            float h, s, v;
-            Color.RGBToHSV(selectedColor, out h, out s, out v);
-
-            GUILayout.Label($"Hue: {h:F2}", UITheme.Label);
-            float newH = GUILayout.HorizontalSlider(h, 0f, 1f, GUILayout.Height(18));
-
-            GUILayout.Label($"Saturation: {s:F2}", UITheme.Label);
-            float newS = GUILayout.HorizontalSlider(s, 0f, 1f, GUILayout.Height(18));
-
-            GUILayout.Label($"Value: {v:F2}", UITheme.Label);
-            float newV = GUILayout.HorizontalSlider(v, 0f, 1f, GUILayout.Height(18));
-
-            if (newH != h || newS != s || newV != v)
-            {
-                selectedColor = Color.HSVToRGB(newH, newS, newV);
-                ApplyColor(selectedColorTarget, selectedColor);
-            }
-
-            UITheme.Divider(5f);
-
-            // Пресеты цветов
-            GUILayout.Label("Presets:", UITheme.Label);
-
-            GUILayout.BeginHorizontal(); if (UITheme.DrawButton("RED", 25f)) ApplyColor(selectedColorTarget, Color.red);
-            if (UITheme.DrawButton("GREEN", 25f)) ApplyColor(selectedColorTarget, Color.green);
-            if (UITheme.DrawButton("BLUE", 25f)) ApplyColor(selectedColorTarget, Color.blue);
-            if (UITheme.DrawButton("YELLOW", 25f)) ApplyColor(selectedColorTarget, Color.yellow);
-            if (UITheme.DrawButton("PURPLE", 25f)) ApplyColor(selectedColorTarget, new Color(0.63f, 0.13f, 0.94f));
-            if (UITheme.DrawButton("PINK", 25f)) ApplyColor(selectedColorTarget, new Color(1f, 0.41f, 0.71f));
-            if (UITheme.DrawButton("ORANGE", 25f)) ApplyColor(selectedColorTarget, new Color(1f, 0.5f, 0f));
-            if (UITheme.DrawButton("CYAN", 25f)) ApplyColor(selectedColorTarget, Color.cyan);
-            if (UITheme.DrawButton("WHITE", 25f)) ApplyColor(selectedColorTarget, Color.white);
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(5f);
-
-            if (UITheme.DrawButton("Close Color Picker", 25f))
-            {
-                showColorPicker = false;
-                selectedColorTarget = "";
-            }
-
-            GUILayout.EndVertical();
-        }
-
-        private string ColorToHex(Color color)
-        {
-            return $"#{ColorUtility.ToHtmlStringRGB(color)}";
-        }
-
-        private void ApplyColor(string target, Color color)
-        {
-            switch (target)
-            {
-                case "Player":
-                    espPlayerColor = color;
-                    ESPRenderer.SetPlayerColor(color);
-                    break;
-                case "Monster":
-                    espMonsterColor = color;
-                    ESPRenderer.SetMonsterColor(color);
-                    break;
-                case "Item":
-                    espItemColor = color;
-                    ESPRenderer.SetItemColor(color);
-                    break;
-                case "Aggro":
-                    espAggroColor = color;
-                    ESPRenderer.SetAggroColor(color);
-                    break;
-            }
-            selectedColor = color;
-        }
-
-        private void ResetAllColors()
-        {
-            espPlayerColor = new Color(1f, 0.41f, 0.71f);
-            espMonsterColor = Color.red;
-            espItemColor = Color.yellow;
-            espAggroColor = new Color(1f, 0.5f, 0f);
-
-            ESPRenderer.SetPlayerColor(espPlayerColor);
-            ESPRenderer.SetMonsterColor(espMonsterColor);
-            ESPRenderer.SetItemColor(espItemColor);
-            ESPRenderer.SetAggroColor(espAggroColor);
-
-            showColorPicker = false;
-            selectedColorTarget = "";
-            Notification.Info("Colors", "Colors reset!", NotificationDuration.sh);
-        }
-
-
-
-
-        private void ResetAllPositions()
-        {
-            labelPositions["Player"] = ESPLabelPosition.TopCenter;
-            labelPositions["Monster"] = ESPLabelPosition.TopCenter;
-            labelPositions["Item"] = ESPLabelPosition.TopCenter;
-            customOffsets["Player"] = Vector2.zero;
-            customOffsets["Monster"] = Vector2.zero;
-            customOffsets["Item"] = Vector2.zero;
-
-            playerLabelPosition = ESPLabelPosition.TopCenter;
-            monsterLabelPosition = ESPLabelPosition.TopCenter;
-            itemLabelPosition = ESPLabelPosition.TopCenter;
-            playerCustomOffset = Vector2.zero;
-            monsterCustomOffset = Vector2.zero;
-            itemCustomOffset = Vector2.zero;
-
-            logger.LogInfo("Все позиции ESP сброшены!");
-            Notification.Info("ESP", "Positions reset!", NotificationDuration.sh);
-        }
-
-
-
-
-        // ==========================================
-        // ===== ОБРАБОТКА ПОЗИЦИЙ =====
-        // ==========================================
-
-
-        // ==========================================
-
-        // Добавьте эти методы в ваш класс
 
 
         private void SyncESPSettings()
         {
+            // Дальность и отображение дистанции больше не настраиваются пользователем.
+            // Они всегда работают на максимальной дальности.
+            ESPRenderer.SetMaxDistance(ESP_MAX_DISTANCE);
+
             ESPRenderer.ShowPlayerNames = espPlayerNames;
-            ESPRenderer.ShowPlayerDistance = espPlayerDistance;
+            ESPRenderer.ShowPlayerDistance = true;
             ESPRenderer.ShowMonsterBox = espMonsterBox;
             ESPRenderer.ShowMonsterCornerBox = espMonsterCornerBox;
             ESPRenderer.ShowMonsterNames = espMonsterNames;
-            ESPRenderer.ShowMonsterDistance = espMonsterDistance;
+            ESPRenderer.ShowMonsterDistance = true;
             ESPRenderer.ShowMonsterTracers = espMonsterTracers;
             ESPRenderer.ShowAggro = espAggro;
 
@@ -4584,204 +4287,60 @@ namespace ContentWarning
         }
 
 
-        private void DrawEspPlayersSection()
-        {
-            UITheme.SectionLabel("Players");
-            UITheme.Divider(4f);
-
-            bool v = UITheme.DrawToggleButton("Enable Players ESP", espPlayers, 26f);
-            if (v != espPlayers) { espPlayers = v; SyncESPSettings(); }
-
-            if (!espPlayers) return;
-
-            UITheme.Divider(6f);
-
-            v = UITheme.DrawToggleButton("Names", espPlayerNames, 24f);
-            if (v != espPlayerNames) { espPlayerNames = v; SyncESPSettings(); }
-
-            v = UITheme.DrawToggleButton("Distance", espPlayerDistance, 24f);
-            if (v != espPlayerDistance) { espPlayerDistance = v; SyncESPSettings(); }
-        }
-
-        private void DrawEspMonstersSection()
-        {
-            UITheme.SectionLabel("Monsters");
-            UITheme.Divider(4f);
-
-            bool v = UITheme.DrawToggleButton("Enable Monsters ESP", espMonsters, 26f);
-            if (v != espMonsters) { espMonsters = v; SyncESPSettings(); }
-
-            if (!espMonsters) return;
-
-            UITheme.Divider(6f);
-
-            v = UITheme.DrawToggleButton("Names", espMonsterNames, 24f);
-            if (v != espMonsterNames) { espMonsterNames = v; SyncESPSettings(); }
-
-            v = UITheme.DrawToggleButton("Distance", espMonsterDistance, 24f);
-            if (v != espMonsterDistance) { espMonsterDistance = v; SyncESPSettings(); }
-
-            v = UITheme.DrawToggleButton("Tracers", espMonsterTracers, 24f);
-            if (v != espMonsterTracers) { espMonsterTracers = v; SyncESPSettings(); }
-
-            v = UITheme.DrawToggleButton("Aggro Status", espAggro, 24f);
-            if (v != espAggro) { espAggro = v; SyncESPSettings(); }
-
-            UITheme.Divider(6f);
-            GUILayout.Label("Box Style", UITheme.Label);
-
-            GUILayout.BeginHorizontal();
-            bool box = UITheme.DrawToggleButton("Full", espMonsterBox, 24f);
-            if (box != espMonsterBox) { espMonsterBox = box; if (box) espMonsterCornerBox = false; SyncESPSettings(); }
-
-            bool corner = UITheme.DrawToggleButton("Corner", espMonsterCornerBox, 24f);
-            if (corner != espMonsterCornerBox) { espMonsterCornerBox = corner; if (corner) espMonsterBox = false; SyncESPSettings(); }
-
-            bool none = UITheme.DrawToggleButton("None", !espMonsterBox && !espMonsterCornerBox, 24f);
-            if (none) { espMonsterBox = false; espMonsterCornerBox = false; SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-        }
-
-        private void DrawEspItemsSection()
-        {
-            UITheme.SectionLabel("Items");
-            UITheme.Divider(4f);
-
-            bool v = UITheme.DrawToggleButton("Enable Items ESP", espItems, 26f);
-            if (v != espItems) { espItems = v; SyncESPSettings(); }
-
-            if (!espItems) return;
-
-            UITheme.Divider(6f);
-            GUILayout.Label("Item names and distance are shown", UITheme.Label);
-            GUILayout.Label("Special items highlighted with colors", UITheme.Label);
-        }
-
-        private void DrawEspColorsSection()
-        {
-            UITheme.SectionLabel("Colors");
-            UITheme.Divider(4f);
-
-            DrawColorRow("Players", ref espPlayerColor);
-            DrawColorRow("Monsters", ref espMonsterColor);
-            DrawColorRow("Items", ref espItemColor);
-            DrawColorRow("Aggro", ref espAggroColor);
-
-            UITheme.Divider(6f);
-
-            if (UITheme.DrawButton("Reset Colors", 26f))
-            {
-                ResetAllColors();
-            }
-
-            if (showColorPicker && !string.IsNullOrEmpty(selectedColorTarget))
-            {
-                UITheme.Divider(6f);
-                DrawColorPickerInline();
-            }
-        }
-
-        private void DrawEspAdvancedSection()
-        {
-            UITheme.SectionLabel("Advanced");
-            UITheme.Divider(4f);
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label($"Distance: {espMaxDistance:F0}m", UITheme.Label, GUILayout.Width(110));
-            float nd = GUILayout.HorizontalSlider(espMaxDistance, 50f, 999f);
-            if (Mathf.Abs(nd - espMaxDistance) > 0.1f) { espMaxDistance = nd; UpdateESPDistance(espMaxDistance); SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label($"Text Size: {espTextSize}", UITheme.Label, GUILayout.Width(110));
-            int ns = (int)GUILayout.HorizontalSlider(espTextSize, 8, 24);
-            if (ns != espTextSize) { espTextSize = ns; UpdateESPTextSize(espTextSize); SyncESPSettings(); }
-            GUILayout.EndHorizontal();
-
-            UITheme.Divider(6f);
-
-            if (UITheme.DrawButton("Reset Positions", 26f)) ResetAllPositions();
-
-            UITheme.Divider(6f);
-            UITheme.SectionLabel("Presets");
-
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("All", 24f)) ApplyEspPreset(0);
-            if (UITheme.DrawButton("Loot", 24f)) ApplyEspPreset(1);
-            if (UITheme.DrawButton("Combat", 24f)) ApplyEspPreset(2);
-            if (UITheme.DrawButton("Off", 24f)) ApplyEspPreset(3);
-            GUILayout.EndHorizontal();
-        }
-
-
-        private void DrawColorRow(string label, ref Color color)
-        {
-            GUILayout.BeginHorizontal(GUILayout.Height(26f));
-
-            GUILayout.Label(label, UITheme.Label, GUILayout.Width(90));
-
-            GUI.color = color;
-            if (GUILayout.Button("", GUILayout.Width(32), GUILayout.Height(20)))
-            {
-                selectedColorTarget = label;
-                selectedColor = color;
-                showColorPicker = true;
-            }
-            GUI.color = Color.white;
-
-            GUILayout.Label(ColorToHex(color), UITheme.Label, GUILayout.Width(90));
-
-            if (UITheme.DrawButton("Edit", 24f))
-            {
-                selectedColorTarget = label;
-                selectedColor = color;
-                showColorPicker = true;
-            }
-
-            GUILayout.EndHorizontal();
-            GUILayout.Space(2f);
-        }
-
         private void ApplyEspPreset(int preset)
         {
             switch (preset)
             {
                 case 0:
-                    espPlayers = true; espMonsters = true; espItems = true;
-                    espPlayerNames = true; espPlayerDistance = true;
-                    espMonsterBox = true; espMonsterCornerBox = false;
-                    espMonsterNames = true; espMonsterDistance = true;
-                    espMonsterTracers = false; espAggro = true;
+                    espPlayers = true;
+                    espMonsters = true;
+                    espItems = true;
+                    espPlayerNames = true;
+                    espMonsterBox = true;
+                    espMonsterCornerBox = false;
+                    espMonsterNames = true;
+                    espMonsterTracers = false;
+                    espAggro = true;
                     break;
+
                 case 1:
-                    espPlayers = false; espMonsters = false; espItems = true;
-                    espPlayerNames = false; espPlayerDistance = false;
-                    espMonsterBox = false; espMonsterCornerBox = false;
-                    espMonsterNames = false; espMonsterDistance = false;
-                    espMonsterTracers = false; espAggro = false;
+                    espPlayers = false;
+                    espMonsters = false;
+                    espItems = true;
+                    espPlayerNames = false;
+                    espMonsterBox = false;
+                    espMonsterCornerBox = false;
+                    espMonsterNames = false;
+                    espMonsterTracers = false;
+                    espAggro = false;
                     break;
+
                 case 2:
-                    espPlayers = true; espMonsters = true; espItems = false;
-                    espPlayerNames = true; espPlayerDistance = true;
-                    espMonsterBox = false; espMonsterCornerBox = true;
-                    espMonsterNames = true; espMonsterDistance = true;
-                    espMonsterTracers = true; espAggro = true;
+                    espPlayers = true;
+                    espMonsters = true;
+                    espItems = false;
+                    espPlayerNames = true;
+                    espMonsterBox = false;
+                    espMonsterCornerBox = true;
+                    espMonsterNames = true;
+                    espMonsterTracers = true;
+                    espAggro = true;
                     break;
+
                 case 3:
-                    espPlayers = false; espMonsters = false; espItems = false;
-                    espPlayerNames = false; espPlayerDistance = false;
-                    espMonsterBox = false; espMonsterCornerBox = false;
-                    espMonsterNames = false; espMonsterDistance = false;
-                    espMonsterTracers = false; espAggro = false;
+                    espPlayers = false;
+                    espMonsters = false;
+                    espItems = false;
+                    espPlayerNames = false;
+                    espMonsterBox = false;
+                    espMonsterCornerBox = false;
+                    espMonsterNames = false;
+                    espMonsterTracers = false;
+                    espAggro = false;
                     break;
             }
-            SyncESPSettings();
-        }
 
-        private void UpdateESPDistance(float distance)
-        {
-            ESPRenderer.SetMaxDistance(distance);
-            logger.LogInfo($"ESP Distance: {distance:F0}m");
+            SyncESPSettings();
         }
 
         private void UpdateESPTextSize(int size)
@@ -4790,158 +4349,251 @@ namespace ContentWarning
             logger.LogInfo($"ESP Text Size: {size}");
         }
 
+        private bool DrawGameButton(string label, float width = 200f, float height = 30f)
+        {
+            GUILayout.BeginVertical(GUILayout.Width(width));
+            bool clicked = UITheme.DrawButton(label, height);
+            GUILayout.EndVertical();
+            return clicked;
+        }
+
+        private bool DrawGameToggle(string label, bool value, float width = 200f, float height = 30f)
+        {
+            GUILayout.BeginVertical(GUILayout.Width(width));
+            bool result = UITheme.DrawToggleButton(label, value, height);
+            GUILayout.EndVertical();
+            return result;
+        }
+
+        private GUIStyle gameStatusStyle;
+        private GUIStyle gameHintStyle;
+
+        private void EnsureGameTabStyles()
+        {
+            if (gameStatusStyle == null)
+            {
+                gameStatusStyle = new GUIStyle(UITheme.Label)
+                {
+                    fontSize = 10,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleLeft,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    margin = new RectOffset(0, 0, 0, 0)
+                };
+            }
+
+            if (gameHintStyle == null)
+            {
+                gameHintStyle = new GUIStyle(UITheme.Label)
+                {
+                    fontSize = 9,
+                    fontStyle = FontStyle.Normal,
+                    alignment = TextAnchor.MiddleLeft,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    margin = new RectOffset(0, 0, 0, 0)
+                };
+
+                gameHintStyle.normal.textColor = UITheme.TextMuted;
+            }
+        }
 
 
         private void DrawGameTab()
         {
+            EnsureGameTabStyles();
 
-            UITheme.SectionLabel("Monster Control");
+            // ============================================================
+            // HEADER
+            // ============================================================
+
+            GUILayout.BeginHorizontal(GUILayout.Height(34f));
+
+            GUILayout.BeginVertical();
+            GUILayout.Label("GAME CONTROL", UITheme.Header, GUILayout.Height(19f));
+            GUILayout.Label(
+                "Monster behaviour, aggression and emergency controls.",
+                gameHintStyle,
+                GUILayout.Height(14f)
+            );
+            GUILayout.EndVertical();
+
+            GUILayout.FlexibleSpace();
+
+            string monsterState = slowMonsters || freezeMonsters ? "MODIFIED" : "NORMAL";
+            string aggroState = noAggroAll ? "ALL BLOCKED" : (noAggroSelf ? "SELF BLOCKED" : "NORMAL");
+
+            GUI.color = monsterState == "NORMAL"
+                ? UITheme.TextMuted
+                : UITheme.Accent;
+
+            GUILayout.Label(
+                "MONSTERS  " + monsterState,
+                gameStatusStyle,
+                GUILayout.Width(110f),
+                GUILayout.Height(20f)
+            );
+
+            GUI.color = aggroState == "NORMAL"
+                ? UITheme.TextMuted
+                : UITheme.Accent;
+
+            GUILayout.Label(
+                "AGGRO  " + aggroState,
+                gameStatusStyle,
+                GUILayout.Width(105f),
+                GUILayout.Height(20f)
+            );
+
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            UITheme.Divider(7f);
+
+            // ============================================================
+            // MONSTER CONTROL
+            // Состояние показывается цветом штатного DrawToggleButton.
+            // Текст самого переключателя остаётся чистым — без ON/OFF.
+            // ============================================================
+
+            UITheme.SectionLabel("MONSTER CONTROL");
+            GUILayout.Space(2f);
 
             GUILayout.BeginHorizontal();
-            if (slowMonsters)
+
+            bool newSlowMonsters = DrawGameToggle("Slow Monsters", slowMonsters, 202f, 31f);
+            if (newSlowMonsters != slowMonsters)
             {
-                GUI.color = Color.green;
-                if (UITheme.DrawButton("Slow: ON", 35f))
-                {
-                    slowMonsters = false;
-                    SlowAllMonsters(false);
-                    logger.LogInfo("Slow Monsters: OFF");
-                }
+                slowMonsters = newSlowMonsters;
+                SlowAllMonsters(slowMonsters);
+                logger.LogInfo($"Slow Monsters: {(slowMonsters ? "ON" : "OFF")}");
             }
-            else
-            {
-                GUI.color = Color.red;
-                if (UITheme.DrawButton("Slow: OFF", 35f))
-                {
-                    slowMonsters = true;
-                    SlowAllMonsters(true);
-                    logger.LogInfo("Slow Monsters: ON");
-                }
-            }
-            bool newNoMonsterDamage = UITheme.DrawToggleButton("No Monster Damage", infHealth, 30f);
+
+            GUILayout.Space(7f);
+
+            bool newNoMonsterDamage = DrawGameToggle("No Monster Damage", infHealth, 202f, 31f);
             if (newNoMonsterDamage != infHealth)
             {
                 infHealth = newNoMonsterDamage;
                 logger.LogInfo($"No Monster Damage: {(infHealth ? "ON" : "OFF")}");
             }
-            GUI.color = Color.white;
+
+            GUILayout.Space(7f);
+
+            bool newFreezeMonsters = DrawGameToggle("Freeze Monsters", freezeMonsters, 202f, 31f);
+            if (newFreezeMonsters != freezeMonsters)
+            {
+                freezeMonsters = newFreezeMonsters;
+                FreezeAllMonsters(freezeMonsters);
+                logger.LogInfo($"Freeze Monsters: {(freezeMonsters ? "ON" : "OFF")}");
+            }
+
+            GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
 
-            GUILayout.BeginHorizontal();
-            if (freezeMonsters)
-            {
-                GUI.color = Color.cyan;
-                if (UITheme.DrawButton("Freeze: ON", 35f))
-                {
-                    freezeMonsters = false;
-                    FreezeAllMonsters(false);
-                    logger.LogInfo("Freeze Monsters: OFF");
-                }
-            }
-            else
-            {
-                GUI.color = Color.gray;
-                if (UITheme.DrawButton("Freeze: OFF", 35f))
-                {
-                    freezeMonsters = true;
-                    FreezeAllMonsters(true);
-                    logger.LogInfo("Freeze Monsters: ON");
-                }
-            }
-            GUI.color = Color.white;
-            GUILayout.EndHorizontal();
+            GUILayout.Space(10f);
 
-            UITheme.Divider(10f);
+            // ============================================================
+            // AGGRESSION CONTROL
+            // ============================================================
 
-            UITheme.SectionLabel("Aggression Control");
+            UITheme.SectionLabel("AGGRESSION CONTROL");
+            GUILayout.Space(2f);
 
             GUILayout.BeginHorizontal();
-            if (noAggroSelf)
+
+            bool newNoAggroSelf = DrawGameToggle("No Aggro Self", noAggroSelf, 202f, 31f);
+            if (newNoAggroSelf != noAggroSelf)
             {
-                GUI.color = new Color(0.2f, 0.8f, 0.2f);
-                if (UITheme.DrawButton("No Aggro Self: ON", 35f))
+                noAggroSelf = newNoAggroSelf;
+
+                if (noAggroSelf)
                 {
-                    noAggroSelf = false;
-                    if (!noAggroAll)
-                    {
-                        SetNoAggroSelf(false);
-                    }
-                    else
-                    {
-                        logger.LogInfo("No Aggro Self выключен (но No Aggro All активен)");
-                    }
-                }
-            }
-            else
-            {
-                GUI.color = Color.gray;
-                if (UITheme.DrawButton("No Aggro Self: OFF", 35f))
-                {
-                    noAggroSelf = true;
                     if (noAggroAll)
                     {
                         noAggroAll = false;
                         SetNoAggroAll(false);
-                        logger.LogInfo("No Aggro All выключен (несовместимо с No Aggro Self)");
                     }
+
                     SetNoAggroSelf(true);
                 }
-            }
-            GUI.color = Color.white;
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            if (noAggroAll)
-            {
-                GUI.color = new Color(0.8f, 0.2f, 0.2f);
-                if (UITheme.DrawButton("No Aggro All: ON", 35f))
+                else if (!noAggroAll)
                 {
-                    noAggroAll = false;
+                    SetNoAggroSelf(false);
+                }
+            }
+
+            GUILayout.Space(7f);
+
+            bool newNoAggroAll = DrawGameToggle("No Aggro All", noAggroAll, 202f, 31f);
+            if (newNoAggroAll != noAggroAll)
+            {
+                noAggroAll = newNoAggroAll;
+
+                if (noAggroAll)
+                {
                     if (noAggroSelf)
                     {
                         noAggroSelf = false;
                         SetNoAggroSelf(false);
                     }
+
+                    SetNoAggroAll(true);
+                }
+                else
+                {
                     SetNoAggroAll(false);
                 }
             }
-            else
-            {
-                GUI.color = Color.gray;
-                if (UITheme.DrawButton("No Aggro All: OFF", 35f))
-                {
-                    noAggroAll = true;
-                    if (noAggroSelf)
-                    {
-                        noAggroSelf = false;
-                        SetNoAggroSelf(false);
-                        logger.LogInfo("No Aggro Self выключен (несовместимо с No Aggro All)");
-                    }
-                    SetNoAggroAll(true);
-                }
-            }
-            GUI.color = Color.white;
+
+            GUILayout.Space(7f);
+
+            GUILayout.BeginVertical(GUILayout.Width(202f));
+            GUILayout.Label(
+                noAggroAll
+                    ? "All monster aggression is blocked."
+                    : (noAggroSelf ? "Only your character is protected." : "Normal monster aggression."),
+                gameHintStyle,
+                GUILayout.Height(31f)
+            );
+            GUILayout.EndVertical();
+
+            GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
 
-            UITheme.Divider(5f);
+            GUILayout.Space(10f);
 
-            GUI.color = Color.red;
-            if (UITheme.DrawButton("Kill All Monsters", 35f))
+            // ============================================================
+            // QUICK ACTIONS
+            // ============================================================
+
+            UITheme.SectionLabel("QUICK ACTIONS");
+            GUILayout.Space(2f);
+
+            GUILayout.BeginHorizontal();
+
+            GUI.color = new Color(0.95f, 0.36f, 0.36f);
+            if (DrawGameButton("Kill All Monsters", 202f, 31f))
             {
                 KillAllMonsters();
             }
             GUI.color = Color.white;
 
-            GUI.color = new Color(1f, 0.3f, 0f);
-            if (UITheme.DrawButton("All Mob Aggression (Select Target)", 35f))
+            GUILayout.Space(7f);
+
+            GUI.color = new Color(1f, 0.55f, 0.18f);
+            if (DrawGameButton("Select Aggro Target", 202f, 31f))
             {
                 ShowAggroMenu = !ShowAggroMenu;
+
                 if (ShowAggroMenu)
                 {
                     allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
                         .Where(p => p != null && !p.ai)
                         .ToArray();
-                    logger.LogInfo($"All Mob Aggression открыто. Игроков: {allPlayers?.Length ?? 0}");
+
+                    logger.LogInfo(
+                        $"All Mob Aggression открыто. Игроков: {allPlayers?.Length ?? 0}"
+                    );
                 }
                 else
                 {
@@ -4952,21 +4604,55 @@ namespace ContentWarning
             }
             GUI.color = Color.white;
 
-            GUILayout.BeginHorizontal();
-            GUI.color = new Color(0.3f, 0.8f, 1f);
-            if (UITheme.DrawButton("Enable All Aggro", 28f))
+            GUILayout.Space(7f);
+
+            GUI.color = new Color(0.35f, 0.75f, 1f);
+            if (DrawGameButton("Enable All Aggro", 202f, 31f))
             {
                 EnableAllAggression();
             }
-            GUI.color = new Color(1f, 0.5f, 0f);
-            if (UITheme.DrawButton("Disable All Aggro", 28f))
+            GUI.color = Color.white;
+
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(7f);
+
+            GUILayout.BeginHorizontal();
+
+            GUILayout.BeginVertical(GUILayout.Width(202f));
+            GUI.color = UITheme.TextMuted;
+            GUILayout.Label(
+                "Emergency action. Applies to every monster currently active.",
+                gameHintStyle,
+                GUILayout.Height(30f)
+            );
+            GUI.color = Color.white;
+            GUILayout.EndVertical();
+
+            GUILayout.Space(7f);
+
+            GUILayout.BeginVertical(GUILayout.Width(202f));
+            GUI.color = UITheme.TextMuted;
+            GUILayout.Label(
+                ShowAggroMenu ? "Target selector is open." : "Target selector is closed.",
+                gameHintStyle,
+                GUILayout.Height(30f)
+            );
+            GUI.color = Color.white;
+            GUILayout.EndVertical();
+
+            GUILayout.Space(7f);
+
+            GUI.color = new Color(1f, 0.55f, 0.18f);
+            if (DrawGameButton("Disable All Aggro", 202f, 31f))
             {
                 DisableAllAggression();
             }
             GUI.color = Color.white;
-            GUILayout.EndHorizontal();
 
-            GUI.color = Color.white;
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
 
             GUI.DragWindow();
         }
@@ -5139,85 +4825,73 @@ namespace ContentWarning
                 GUILayout.Height(365f)
             );
 
+            // Только список никнеймов — статус и HP показываются в панели выбранного игрока.
             if (playerCount > 0)
             {
-                foreach (Player player in currentPlayers)
+                for (int playerIndex = 0; playerIndex < currentPlayers.Length; playerIndex++)
                 {
+                    Player player = currentPlayers[playerIndex];
                     if (player == null)
                         continue;
 
-                    bool isLocal =
-                        player == Player.localPlayer;
+                    bool isSelected = selectedPlayer == player;
 
-                    bool isSelected =
-                        selectedPlayer == player;
+                    string playerName = VisorController.GetPlayerName(player);
+                    bool isNameSpoofed = NameSpoofer.IsNameSpoofed(player);
+                    string displayName = isNameSpoofed ? playerName + "*" : playerName;
 
-                    string playerName =
-                        VisorController.GetPlayerName(player);
+                    Rect rowRect = GUILayoutUtility.GetRect(1f, 36f, GUILayout.ExpandWidth(true));
+                    bool rowHover = rowRect.Contains(Event.current.mousePosition);
 
-                    bool isNameSpoofed =
-                        NameSpoofer.IsNameSpoofed(player);
+                    EnsureMainSidebarTextures();
 
-                    float health =
-                        player.data?.health ?? 0f;
-
-                    bool isDead =
-                        player.data?.dead ?? false;
-
-                    string state;
-
-                    if (isLocal)
+                    if (isSelected)
                     {
-                        state = "YOU";
+                        GUI.DrawTexture(rowRect, mainSidebarActiveTexture);
+                        GUI.DrawTexture(
+                            new Rect(rowRect.x + 1f, rowRect.y + 4f, 2f, rowRect.height - 8f),
+                            mainSidebarActiveTexture
+                        );
                     }
-                    else if (isDead)
+                    else if (rowHover)
                     {
-                        state = "DEAD";
-                    }
-                    else
-                    {
-                        state = "ALIVE";
+                        GUI.DrawTexture(rowRect, mainSidebarBgTexture);
                     }
 
-                    string displayName =
-                        isNameSpoofed
-                            ? playerName + "*"
-                            : playerName;
-
-                    string rowLabel =
-                        displayName +
-                        "" +
-                        state +
-                        "" +
-                        health.ToString("F0");
-
-                    if (UITheme.DrawSidebarTab(
-                        rowLabel,
-                        isSelected,
-                        38f))
+                    GUIStyle nameStyle = new GUIStyle(UITheme.Label)
                     {
+                        fontSize = 10,
+                        fontStyle = isSelected ? FontStyle.Bold : FontStyle.Normal,
+                        alignment = TextAnchor.MiddleLeft,
+                        clipping = TextClipping.Clip,
+                        padding = new RectOffset(0, 0, 0, 0),
+                        margin = new RectOffset(0, 0, 0, 0)
+                    };
+                    nameStyle.normal.textColor = isSelected ? UITheme.TextHeader : UITheme.TextMuted;
+
+                    GUI.Label(
+                        new Rect(rowRect.x + 12f, rowRect.y, rowRect.width - 24f, rowRect.height),
+                        displayName,
+                        nameStyle
+                    );
+
+                    if (Event.current.type == EventType.MouseUp && rowHover)
+                    {
+                        Event.current.Use();
+
                         if (isSelected)
                         {
                             selectedPlayer = null;
                             showNameInput = false;
-
-                            logger.LogInfo(
-                                $"Deselected {playerName}"
-                            );
+                            logger.LogInfo($"Deselected {playerName}");
                         }
                         else
                         {
                             selectedPlayer = player;
                             selectedPlayerName = playerName;
-
-                            nameInputText =
-                                NameSpoofer.GetDisplayName(player);
-
+                            nameInputText = NameSpoofer.GetDisplayName(player);
                             showNameInput = false;
-
-                            logger.LogInfo(
-                                $"Selected: {playerName}"
-                            );
+                            logger.LogInfo($"Selected: {playerName}");
                         }
                     }
 
