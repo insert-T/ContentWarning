@@ -1,125 +1,400 @@
 ﻿using System;
 using System.Reflection;
-using ExitGames.Client.Photon;
 using HarmonyLib;
-using Photon.Realtime;
 
 namespace Content.CommandPatcher
 {
-    internal static class AntiKickShield
+    internal static class GameplayProtection
     {
-        private const string HarmonyId = "Insightware.AntiKickShield";
+        // ============================================================
+        // SETTINGS
+        // ============================================================
 
-        private static Harmony harmony;
-        private static bool initialized;
+        public static bool NoDeathPenalty { get; set; }
+        public static bool NoKnockback { get; set; }
+        public static bool PreventMoneyLoss { get; set; }
+        public static bool PreventMCLoss { get; set; }
+        public static bool FreeShop { get; set; }
 
-        public static bool Enabled { get; private set; }
+        // ============================================================
+        // HARMONY
+        // ============================================================
 
-        private static byte kickNotificationEventCode;
+        private const string HarmonyId = "Insightware.GameplayProtection";
 
-        public static void Initialize()
+        private static Harmony _harmony;
+        private static bool _installed;
+
+        // ============================================================
+        // INSTALL
+        // ============================================================
+
+        public static void Install()
         {
-            if (initialized)
+            if (_installed)
                 return;
 
-            initialized = true;
+            _harmony = new Harmony(HarmonyId);
 
-            try
-            {
-                // Получаем реальный event code пакета,
-                // а не хардкодим его.
-                kickNotificationEventCode =
-                    new KickPlayerNotificationPackage()
-                        .GetCommandEventCode();
+            PatchCalculateIfReachedQuota();
+            PatchRemoveMoney();
+            PatchRemoveMetaCoins();
 
-                harmony = new Harmony(HarmonyId);
+            PatchCanAfford();
+            PatchShopPurchase();
 
-                harmony.Patch(
-                    GetPhotonOnEventMethod(),
-                    prefix: new HarmonyMethod(
-                        typeof(AntiKickShield),
-                        nameof(OnPhotonEvent)
-                    )
-                );
+            PatchNoKnockback();
 
-                Enabled = true;
-
-                UnityEngine.Debug.Log(
-                    $"[AntiKickShield] Initialized. " +
-                    $"Kick event: {(byte)CustomCommandType.KickPlayer}, " +
-                    $"Notification event: {kickNotificationEventCode}"
-                );
-            }
-            catch (Exception ex)
-            {
-                initialized = false;
-                Enabled = false;
-
-                UnityEngine.Debug.LogError(
-                    $"[AntiKickShield] Initialization failed: {ex}"
-                );
-            }
+            _installed = true;
         }
 
-        public static void SetEnabled(bool enabled)
+        // ============================================================
+        // UNINSTALL
+        // ============================================================
+
+        public static void Uninstall()
         {
-            if (!initialized)
-                Initialize();
+            if (!_installed)
+                return;
 
-            Enabled = enabled;
+            _harmony.UnpatchSelf();
 
-            UnityEngine.Debug.Log(
-                $"[AntiKickShield] {(Enabled ? "ENABLED" : "DISABLED")}"
-            );
+            _installed = false;
+            _harmony = null;
         }
 
-        private static MethodBase GetPhotonOnEventMethod()
+        // ============================================================
+        // NO DEATH PENALTY
+        // ============================================================
+
+        private static void PatchCalculateIfReachedQuota()
         {
-            MethodInfo method = AccessTools.Method(
-                typeof(LoadBalancingClient),
-                "OnEvent",
-                new[] { typeof(EventData) }
+            MethodInfo target = AccessTools.Method(
+                typeof(RoomStatsHolder),
+                "CalculateIfReachedQuota"
             );
 
-            if (method == null)
+            if (target == null)
             {
                 throw new MissingMethodException(
-                    typeof(LoadBalancingClient).FullName,
-                    "OnEvent(EventData)"
+                    "RoomStatsHolder.CalculateIfReachedQuota() was not found."
                 );
             }
 
-            return method;
+            _harmony.Patch(
+                target,
+                prefix: new HarmonyMethod(
+                    typeof(GameplayProtection),
+                    nameof(CalculateIfReachedQuota_Prefix)
+                )
+            );
         }
 
-        private static bool OnPhotonEvent(EventData photonEvent)
+        private static bool CalculateIfReachedQuota_Prefix(
+            ref bool __result)
         {
-            if (!Enabled || photonEvent == null)
+            if (!NoDeathPenalty)
                 return true;
 
-            byte code = photonEvent.Code;
+            __result = true;
 
-            // Основной kick event.
-            if (code == (byte)CustomCommandType.KickPlayer)
+            return false;
+        }
+
+        // ============================================================
+        // PREVENT MONEY LOSS
+        // ============================================================
+
+        private static void PatchRemoveMoney()
+        {
+            MethodInfo target = AccessTools.Method(
+                typeof(RoomStatsHolder),
+                "RemoveMoney",
+                new[]
+                {
+                    typeof(int)
+                }
+            );
+
+            if (target == null)
             {
-                UnityEngine.Debug.Log(
-                    "[AntiKickShield] Blocked incoming KickPlayer event."
+                throw new MissingMethodException(
+                    "RoomStatsHolder.RemoveMoney(int) was not found."
                 );
-
-                return false;
             }
 
-            // KickPlayerNotificationPackage.
-            if (code == kickNotificationEventCode)
-            {
-                UnityEngine.Debug.Log(
-                    "[AntiKickShield] Blocked incoming KickPlayerNotification."
-                );
+            _harmony.Patch(
+                target,
+                prefix: new HarmonyMethod(
+                    typeof(GameplayProtection),
+                    nameof(RemoveMoney_Prefix)
+                )
+            );
+        }
 
-                return false;
+        private static bool RemoveMoney_Prefix()
+        {
+            if (!PreventMoneyLoss)
+                return true;
+
+            return false;
+        }
+
+        // ============================================================
+        // PREVENT META COINS LOSS
+        // ============================================================
+
+        private static void PatchRemoveMetaCoins()
+        {
+            MethodInfo target = AccessTools.Method(
+                typeof(MetaProgressionHandler),
+                "RemoveMetaCoins",
+                new[]
+                {
+                    typeof(int)
+                }
+            );
+
+            if (target == null)
+            {
+                throw new MissingMethodException(
+                    "MetaProgressionHandler.RemoveMetaCoins(int) was not found."
+                );
             }
 
-            return true;
+            _harmony.Patch(
+                target,
+                prefix: new HarmonyMethod(
+                    typeof(GameplayProtection),
+                    nameof(RemoveMetaCoins_Prefix)
+                )
+            );
+        }
+
+        private static bool RemoveMetaCoins_Prefix()
+        {
+            if (!PreventMCLoss)
+                return true;
+
+            return false;
+        }
+
+        // ============================================================
+        // FREE SHOP
+        // ============================================================
+
+        private static void PatchCanAfford()
+        {
+            MethodInfo target = AccessTools.Method(
+                typeof(RoomStatsHolder),
+                "CanAfford",
+                new[]
+                {
+                    typeof(int)
+                }
+            );
+
+            if (target == null)
+            {
+                throw new MissingMethodException(
+                    "RoomStatsHolder.CanAfford(int) was not found."
+                );
+            }
+
+            _harmony.Patch(
+                target,
+                prefix: new HarmonyMethod(
+                    typeof(GameplayProtection),
+                    nameof(CanAfford_Prefix)
+                )
+            );
+        }
+
+        private static bool CanAfford_Prefix(
+            int cost,
+            ref bool __result)
+        {
+            if (!FreeShop)
+                return true;
+
+            __result = true;
+
+            return false;
+        }
+
+        // ============================================================
+        // FREE SHOP - ACTUAL PURCHASE
+        // ============================================================
+
+        private static void PatchShopPurchase()
+        {
+            MethodInfo target = AccessTools.Method(
+                typeof(ShopHandler),
+                "BuyItem",
+                new[]
+                {
+                    typeof(int),
+                    typeof(byte[]),
+                    typeof(float),
+                    typeof(float),
+                    typeof(float)
+                }
+            );
+
+            if (target == null)
+            {
+                throw new MissingMethodException(
+                    "ShopHandler.BuyItem(int, byte[], float, float, float) was not found."
+                );
+            }
+
+            _harmony.Patch(
+                target,
+                prefix: new HarmonyMethod(
+                    typeof(GameplayProtection),
+                    nameof(BuyItem_Prefix)
+                )
+            );
+        }
+
+        private static void BuyItem_Prefix(
+            ref int cost)
+        {
+            if (!FreeShop)
+                return;
+
+            cost = 0;
+        }
+
+        // ============================================================
+        // NO KNOCKBACK
+        // ============================================================
+
+        private static void PatchNoKnockback()
+        {
+            // --------------------------------------------------------
+            // Player.RPCA_TakeDamageAndAddForce
+            // --------------------------------------------------------
+
+            MethodInfo takeDamageAndForce = AccessTools.Method(
+                typeof(Player),
+                "RPCA_TakeDamageAndAddForce",
+                new[]
+                {
+                    typeof(float),
+                    typeof(UnityEngine.Vector3),
+                    typeof(float)
+                }
+            );
+
+            if (takeDamageAndForce == null)
+            {
+                throw new MissingMethodException(
+                    "Player.RPCA_TakeDamageAndAddForce(float, Vector3, float) was not found."
+                );
+            }
+
+            _harmony.Patch(
+                takeDamageAndForce,
+                prefix: new HarmonyMethod(
+                    typeof(GameplayProtection),
+                    nameof(RPCA_TakeDamageAndAddForce_Prefix)
+                )
+            );
+
+            // --------------------------------------------------------
+            // Player.RPCA_TakeDamageAndAddForceFallWithFallof
+            // --------------------------------------------------------
+
+            MethodInfo takeDamageAndForceFalloff = AccessTools.Method(
+                typeof(Player),
+                "RPCA_TakeDamageAndAddForceFallWithFallof",
+                new[]
+                {
+                    typeof(float),
+                    typeof(UnityEngine.Vector3),
+                    typeof(float),
+                    typeof(UnityEngine.Vector3),
+                    typeof(float)
+                }
+            );
+
+            if (takeDamageAndForceFalloff == null)
+            {
+                throw new MissingMethodException(
+                    "Player.RPCA_TakeDamageAndAddForceFallWithFallof(...) was not found."
+                );
+            }
+
+            _harmony.Patch(
+                takeDamageAndForceFalloff,
+                prefix: new HarmonyMethod(
+                    typeof(GameplayProtection),
+                    nameof(RPCA_TakeDamageAndAddForceFallWithFallof_Prefix)
+                )
+            );
+
+            // --------------------------------------------------------
+            // Player.RPCA_AddForceToBodyParts
+            // --------------------------------------------------------
+
+            MethodInfo addForceToBodyParts = AccessTools.Method(
+                typeof(Player),
+                "RPCA_AddForceToBodyParts",
+                new[]
+                {
+                    typeof(int[]),
+                    typeof(UnityEngine.Vector3[])
+                }
+            );
+
+            if (addForceToBodyParts == null)
+            {
+                throw new MissingMethodException(
+                    "Player.RPCA_AddForceToBodyParts(int[], Vector3[]) was not found."
+                );
+            }
+
+            _harmony.Patch(
+                addForceToBodyParts,
+                prefix: new HarmonyMethod(
+                    typeof(GameplayProtection),
+                    nameof(RPCA_AddForceToBodyParts_Prefix)
+                )
+            );
+        }
+
+        private static void RPCA_TakeDamageAndAddForce_Prefix(
+            ref UnityEngine.Vector3 force)
+        {
+            if (!NoKnockback)
+                return;
+
+            force = UnityEngine.Vector3.zero;
+        }
+
+        private static void RPCA_TakeDamageAndAddForceFallWithFallof_Prefix(
+            ref UnityEngine.Vector3 force)
+        {
+            if (!NoKnockback)
+                return;
+
+            force = UnityEngine.Vector3.zero;
+        }
+
+        private static void RPCA_AddForceToBodyParts_Prefix(
+            ref UnityEngine.Vector3[] vector3s)
+        {
+            if (!NoKnockback)
+                return;
+
+            if (vector3s == null)
+                return;
+
+            for (int i = 0; i < vector3s.Length; i++)
+            {
+                vector3s[i] = UnityEngine.Vector3.zero;
+            }
         }
     }
 }

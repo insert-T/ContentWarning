@@ -160,6 +160,8 @@ namespace ContentWarning
 
         public static void Update()
         {
+
+
             if (cachedCamera == null || !cachedCamera.isActiveAndEnabled)
                 cachedCamera = Camera.main;
 

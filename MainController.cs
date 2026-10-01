@@ -13,6 +13,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using UnityEngine;
 
 namespace ContentWarning
@@ -415,7 +416,12 @@ namespace ContentWarning
         private string[] levelNames = new string[] { "Factory", "Mines", "Harbour" };
         private string[] levelSceneNames = new string[] { "FactoryScene", "MinesScene", "HarbourScene" };
 
+
         public bool noDeathPenalty = false;
+        public bool noKnockback = false;
+        public bool disableRemoveMoney = false;
+        public bool disableRemoveMC = false;
+        public bool freeShopItems = false;
         public bool infHealth = false;
         public bool infStamina = false;
         public bool infOxy = false;
@@ -423,7 +429,6 @@ namespace ContentWarning
         public bool antiShock = false;
         public bool antiRagdoll = false;
         public float speedMultiplier = 2.3f;
-        public bool noKnockback = false;
         private float minSpeed = 0.5f;
         private float maxSpeed = 10f;
         public bool speedEnabled = false;
@@ -459,9 +464,6 @@ namespace ContentWarning
         private const float ESP_MAX_DISTANCE = 999f;
         public int espTextSize = 12;
 
-        public bool disableRemoveMoney = false;
-        public bool disableRemoveMC = false;
-        public bool freeShopItems = false;
 
         private int spawnTab = 0;
         private string[] spawnTabs = new string[] { "Monsters", "Items", "Hats" };
@@ -516,6 +518,15 @@ namespace ContentWarning
         // Небольшой логотип продукта в левом верхнем углу главного окна.
         private Texture2D mainMenuIconTexture;
         private GUIStyle mainMenuIconStyle;
+        private void SyncGameplayProtection()
+        {
+            GameplayProtection.NoDeathPenalty = noDeathPenalty;
+            GameplayProtection.NoKnockback = noKnockback;
+            GameplayProtection.PreventMoneyLoss = disableRemoveMoney;
+            GameplayProtection.PreventMCLoss = disableRemoveMC;
+            GameplayProtection.FreeShop = freeShopItems;
+        }
+
 
         private void EnsureMainMenuIcon()
         {
@@ -2383,10 +2394,416 @@ namespace ContentWarning
                 22f
             ));
         }
-        private bool antiKick = true;
+
+       
+
+        private void DumpRelevantMethods(Type type, string label)
+        {
+            if (type == null)
+            {
+                logger.LogWarning("[NETDBG] Type not found: " + label);
+                return;
+            }
+
+            logger.LogInfo("[NETDBG] --- " + label + " ---");
+
+            const BindingFlags flags =
+                BindingFlags.Public |
+                BindingFlags.NonPublic |
+                BindingFlags.Instance |
+                BindingFlags.Static |
+                BindingFlags.DeclaredOnly;
+
+            MethodInfo[] methods;
+
+            try
+            {
+                methods = type.GetMethods(flags);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(
+                    "[NETDBG] Failed to enumerate " +
+                    label + ": " + ex.Message
+                );
+                return;
+            }
+
+            string[] keywords =
+            {
+                "disconnect",
+                "reconnect",
+                "rejoin",
+                "leaveroom",
+                "closconnection",
+                "closeconnection",
+                "onevent",
+                "onstatuschanged",
+                "onclientstatechanged",
+                "onconnected",
+                "ondisconnected",
+                "raiseevent",
+                "opraiseevent",
+                "leave",
+                "kick"
+            };
+
+            int found = 0;
+
+            foreach (MethodInfo method in methods)
+            {
+                string name = method.Name ?? string.Empty;
+                string lower = name.ToLowerInvariant();
+
+                bool relevant = false;
+
+                for (int i = 0; i < keywords.Length; i++)
+                {
+                    if (lower.Contains(keywords[i]))
+                    {
+                        relevant = true;
+                        break;
+                    }
+                }
+
+                if (!relevant)
+                    continue;
+
+                found++;
+
+                logger.LogInfo(
+                    "[NETDBG][METHOD] " +
+                    method.DeclaringType.FullName +
+                    "." +
+                    method.Name +
+                    " | static=" + method.IsStatic +
+                    " | visibility=" + GetMethodVisibility(method) +
+                    " | signature=" + method
+                );
+            }
+
+            logger.LogInfo(
+                "[NETDBG] " + label +
+                " relevant methods found: " + found
+            );
+        }
+
+        private string GetMethodVisibility(MethodInfo method)
+        {
+            if (method.IsPublic) return "public";
+            if (method.IsPrivate) return "private";
+            if (method.IsFamily) return "protected";
+            if (method.IsAssembly) return "internal";
+            if (method.IsFamilyOrAssembly) return "protected internal";
+            return "other";
+        }
+
+        private void ScanAssemblyForDebugStrings(Assembly assembly, string label)
+        {
+            if (assembly == null)
+            {
+                logger.LogWarning("[NETDBG] Assembly is null: " + label);
+                return;
+            }
+
+            logger.LogInfo(
+                "[NETDBG] --- IL string scan: " +
+                label +
+                " ---"
+            );
+
+            string[] needles =
+            {
+                "Returning to MainMenu",
+                "Disconnected!",
+                "DisconnectByServerLogic",
+                "DisconnectByServerReasonUnknown",
+                "OnDisconnected",
+                "KickPlayer",
+                "KickPlayerNotification",
+                "CloseConnection",
+                "ReconnectAndRejoin",
+                "Reconnect",
+                "RejoinRoom",
+                "LeaveRoom"
+            };
+
+            int stringHits = 0;
+            int methodCount = 0;
+
+            Type[] types;
+
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types.Where(t => t != null).ToArray();
+
+                if (ex.LoaderExceptions != null)
+                {
+                    foreach (Exception loaderException in ex.LoaderExceptions)
+                    {
+                        if (loaderException != null)
+                        {
+                            logger.LogWarning(
+                                "[NETDBG] Loader exception: " +
+                                loaderException.Message
+                            );
+                        }
+                    }
+                }
+            }
+
+            foreach (Type type in types)
+            {
+                if (type == null)
+                    continue;
+
+                MethodInfo[] methods;
+
+                try
+                {
+                    methods = type.GetMethods(
+                        BindingFlags.Public |
+                        BindingFlags.NonPublic |
+                        BindingFlags.Instance |
+                        BindingFlags.Static |
+                        BindingFlags.DeclaredOnly
+                    );
+                }
+                catch
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < methods.Length; i++)
+                {
+                    MethodInfo method = methods[i];
+                    methodCount++;
+
+                    List<string> ilStrings = ExtractIlStrings(method);
+                    if (ilStrings.Count == 0)
+                        continue;
+
+                    List<string> matched = new List<string>();
+
+                    for (int s = 0; s < ilStrings.Count; s++)
+                    {
+                        string value = ilStrings[s];
+                        if (string.IsNullOrEmpty(value))
+                            continue;
+
+                        for (int n = 0; n < needles.Length; n++)
+                        {
+                            if (value.IndexOf(needles[n], StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                if (!matched.Contains(value))
+                                    matched.Add(value);
+                                break;
+                            }
+                        }
+                    }
+
+                    if (matched.Count == 0)
+                        continue;
+
+                    stringHits += matched.Count;
+
+                    logger.LogInfo(
+                        "[NETDBG][STRING MATCH] " +
+                        method.DeclaringType.FullName +
+                        "." +
+                        method.Name
+                    );
+
+                    for (int m = 0; m < matched.Count; m++)
+                    {
+                        string value = matched[m]
+                            .Replace("\r", " ")
+                            .Replace("\n", " ");
+
+                        if (value.Length > 240)
+                            value = value.Substring(0, 240) + "...";
+
+                        logger.LogInfo(
+                            "[NETDBG][STRING] " + value
+                        );
+                    }
+
+                    logger.LogInfo(
+                        "[NETDBG][SIGNATURE] " + method
+                    );
+                }
+            }
+
+            logger.LogInfo(
+                "[NETDBG] IL scan complete. Methods scanned: " +
+                methodCount +
+                ", string matches: " +
+                stringHits
+            );
+        }
+
+        private List<string> ExtractIlStrings(MethodInfo method)
+        {
+            List<string> result = new List<string>();
+
+            MethodBody body;
+
+            try
+            {
+                body = method.GetMethodBody();
+            }
+            catch
+            {
+                return result;
+            }
+
+            if (body == null)
+                return result;
+
+            byte[] il;
+
+            try
+            {
+                il = body.GetILAsByteArray();
+            }
+            catch
+            {
+                return result;
+            }
+
+            if (il == null || il.Length == 0)
+                return result;
+
+            OpCode[] oneByte = new OpCode[0x100];
+            OpCode[] twoByte = new OpCode[0x100];
+
+            FieldInfo[] opcodeFields = typeof(OpCodes).GetFields(
+                BindingFlags.Public | BindingFlags.Static
+            );
+
+            for (int i = 0; i < opcodeFields.Length; i++)
+            {
+                if (opcodeFields[i].FieldType != typeof(OpCode))
+                    continue;
+
+                OpCode op = (OpCode)opcodeFields[i].GetValue(null);
+                ushort value = unchecked((ushort)op.Value);
+
+                if (value <= 0xFF)
+                {
+                    oneByte[value] = op;
+                }
+                else if ((value & 0xFF00) == 0xFE00)
+                {
+                    twoByte[value & 0xFF] = op;
+                }
+            }
+
+            int position = 0;
+
+            while (position < il.Length)
+            {
+                OpCode op;
+                byte code = il[position++];
+
+                if (code == 0xFE)
+                {
+                    if (position >= il.Length)
+                        break;
+
+                    op = twoByte[il[position++]];
+                }
+                else
+                {
+                    op = oneByte[code];
+                }
+
+                if (op.Size == 0)
+                    break;
+
+                if (op.OperandType == OperandType.InlineString)
+                {
+                    if (position + 4 > il.Length)
+                        break;
+
+                    int token = BitConverter.ToInt32(il, position);
+                    position += 4;
+
+                    try
+                    {
+                        string value = method.Module.ResolveString(token);
+                        if (!string.IsNullOrEmpty(value))
+                            result.Add(value);
+                    }
+                    catch
+                    {
+                        // Некоторые динамические/обобщённые методы
+                        // не позволяют ResolveString(). Это нормально.
+                    }
+
+                    continue;
+                }
+
+                position += GetOperandSize(op.OperandType, il, position);
+
+                if (position > il.Length)
+                    break;
+            }
+
+            return result;
+        }
+
+        private int GetOperandSize(OperandType operandType, byte[] il, int position)
+        {
+            switch (operandType)
+            {
+                case OperandType.InlineNone:
+                    return 0;
+
+                case OperandType.ShortInlineI:
+                case OperandType.ShortInlineBrTarget:
+                case OperandType.ShortInlineVar:
+                    return 1;
+
+                case OperandType.InlineVar:
+                    return 2;
+
+                case OperandType.InlineI:
+                case OperandType.InlineBrTarget:
+                case OperandType.InlineField:
+                case OperandType.InlineMethod:
+                case OperandType.InlineSig:
+                case OperandType.InlineTok:
+                case OperandType.InlineType:
+                case OperandType.ShortInlineR:
+                case OperandType.InlineString:
+                    return 4;
+
+                case OperandType.InlineI8:
+                case OperandType.InlineR:
+                    return 8;
+
+                case OperandType.InlineSwitch:
+                    {
+                        if (position + 4 > il.Length)
+                            return 0;
+
+                        int count = BitConverter.ToInt32(il, position);
+                        return 4 + (count * 4);
+                    }
+
+                default:
+                    return 0;
+            }
+        }
+
         private void Start()
         {
-            AntiKickShield.SetEnabled(antiKick);
+            GameplayProtection.Install(); SyncGameplayProtection();
             ESPRenderer.SetMaxDistance(ESP_MAX_DISTANCE);
             if (PhotonNetwork.NetworkingClient != null)
             {
@@ -3380,11 +3797,12 @@ namespace ContentWarning
                 infBattery = newInfBattery;
                 logger.LogInfo($"Infinite Battery: {(infBattery ? "ON" : "OFF")}");
             }
-            bool newNoDeathPenalty = UITheme.DrawToggleButton("No Death Penalty", noDeathPenalty, 30f);
+            bool newNoDeathPenalty = UITheme.DrawToggleButton("No Death Penalty", noDeathPenalty, 30f); 
             if (newNoDeathPenalty != noDeathPenalty)
-            {
+            { 
                 noDeathPenalty = newNoDeathPenalty;
                 logger.LogInfo($"No Death Penalty: {(noDeathPenalty ? "ON" : "OFF")}");
+                SyncGameplayProtection(); 
             }
 
             GUILayout.Space(8f);
@@ -3546,21 +3964,6 @@ namespace ContentWarning
             GUILayout.BeginVertical(GUILayout.Width(325f));
 
             UITheme.SectionLabel("PROTECTION");
-            bool newAntiKick = UITheme.DrawToggleButton(
-    "Anti-Kick",
-    antiKick,
-    30f
-);
-
-            if (newAntiKick != antiKick)
-            {
-                antiKick = newAntiKick;
-                AntiKickShield.SetEnabled(antiKick);
-
-                logger.LogInfo(
-                    $"Anti-Kick: {(antiKick ? "ON" : "OFF")}"
-                );
-            }
 
             bool newAntiShock = UITheme.DrawToggleButton("Anti-Shock", antiShock, 30f);
             if (newAntiShock != antiShock)
@@ -3585,11 +3988,7 @@ namespace ContentWarning
             }
 
             bool newNoKnockback = UITheme.DrawToggleButton("No Knockback", noKnockback, 30f);
-            if (newNoKnockback != noKnockback)
-            {
-                noKnockback = newNoKnockback;
-                logger.LogInfo($"No Knockback: {(noKnockback ? "ON" : "OFF")}");
-            }
+            if (newNoKnockback != noKnockback) { noKnockback = newNoKnockback; logger.LogInfo($"No Knockback: {(noKnockback ? "ON" : "OFF")}"); SyncGameplayProtection(); }
 
             GUILayout.Space(8f);
 
@@ -6667,29 +7066,51 @@ namespace ContentWarning
                 "Persistent economy toggles."
             );
 
-            bool newDisableMoney = UITheme.DrawToggleButton(
-                disableRemoveMoney ? "Prevent Money Loss  •  ON" : "Prevent Money Loss  •  OFF",
-                disableRemoveMoney,
-                28f
-            );
-            if (newDisableMoney != disableRemoveMoney)
-                disableRemoveMoney = newDisableMoney;
+            bool newPreventMoneyLoss = UITheme.DrawToggleButton("Prevent Money Loss", disableRemoveMoney, 30f);
+            if (newPreventMoneyLoss != disableRemoveMoney) 
+            { 
+                disableRemoveMoney = newPreventMoneyLoss; logger.LogInfo($"Prevent Money Loss: {(disableRemoveMoney ? "ON" : "OFF")}");
+                SyncGameplayProtection();
+            }
+            bool newPreventMCLoss =
+                  UITheme.DrawToggleButton(
+                  "Prevent MC Loss",
+                  disableRemoveMC,
+                  30f
+                  );
 
-            bool newDisableMC = UITheme.DrawToggleButton(
-                disableRemoveMC ? "Prevent MC Loss  •  ON" : "Prevent MC Loss  •  OFF",
-                disableRemoveMC,
-                28f
-            );
-            if (newDisableMC != disableRemoveMC)
-                disableRemoveMC = newDisableMC;
+            if (newPreventMCLoss != disableRemoveMC)
+            {
+                disableRemoveMC = newPreventMCLoss;
 
-            bool newFreeShop = UITheme.DrawToggleButton(
-                freeShopItems ? "Free Shop  •  ON" : "Free Shop  •  OFF",
-                freeShopItems,
-                28f
-            );
+                logger.LogInfo(
+                    $"Prevent MC Loss: {(disableRemoveMC ? "ON" : "OFF")}"
+                );
+
+                SyncGameplayProtection();
+            }
+
+
+
+             bool newFreeShop =
+                 UITheme.DrawToggleButton(
+                 "Free Shop",
+                 freeShopItems,
+                 30f
+                 );
+
             if (newFreeShop != freeShopItems)
+            {
                 freeShopItems = newFreeShop;
+
+                logger.LogInfo(
+                    $"Free Shop: {(freeShopItems ? "ON" : "OFF")}"
+                );
+
+                SyncGameplayProtection();
+            }
+
+
 
             EndRoomCard();
         }
@@ -9679,6 +10100,8 @@ namespace ContentWarning
 
         private void Update()
         {
+
+            SyncGameplayProtection();
             // ============================================================
             //  ГОРЯЧАЯ КЛАВИША INSERT — открыть/закрыть единое меню
             // ============================================================
