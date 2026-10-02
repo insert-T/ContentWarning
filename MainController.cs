@@ -45,12 +45,36 @@ namespace ContentWarning
         private bool showSceneInfo = true;
         private Rect sceneInfoRect = new Rect(10, 10, 260, 200);
 
-        public bool ShowCrashMenu;
-        public Rect CrashMenuRect = new Rect(400, 200, 350, 420);
-
 
         public bool MenuOpen;
         public Rect MenuRect = new Rect(300, 120, 900, 620);
+
+        // ============================================================
+        // MENU SETTINGS
+        // ============================================================
+        private float menuOpacity = 0.96f;
+        private KeyCode menuToggleKey = KeyCode.Insert;
+        private bool waitingForMenuKey = false;
+
+        private bool watermarkEnabled = true;
+        private bool watermarkShowBadge = true;
+        private bool watermarkShowName = true;
+        private bool watermarkShowGame = true;
+        private float watermarkOpacity = 0.72f;
+        private float watermarkScale = 1.0f;
+        private float watermarkX = 10f;
+        private float watermarkY = 10f;
+
+        // ============================================================
+        // VISUALS
+        // ============================================================
+        private bool customFovEnabled = false;
+        private float customFov = 90f;
+        private bool cameraShakeDisabled = false;
+
+        private Camera cachedVisualCamera;
+
+        private readonly Dictionary<MonoBehaviour, bool> cameraShakeStates = new Dictionary<MonoBehaviour, bool>();
 
         private int activeTab = 0;
         private Vector2 mainScrollPos = Vector2.zero;
@@ -62,14 +86,15 @@ namespace ContentWarning
         private const int TAB_ROOM = 4;
         private const int TAB_GAME = 5;
         private const int TAB_RAYCAST = 6;
-        private const int TAB_CRASH = 7;
+        private const int TAB_SETTINGS = 7;
         private const int TAB_BROWSER = 8;
-        private const int TAB_COUNT = 9;
+        private const int TAB_VISUALS = 9;
+        private const int TAB_COUNT = 10;
 
         private static readonly string[] mainTabNames =
 {
     "Self", "Players", "ESP", "Spawn", "Room",
-    "Game", "Raycast", "Crash", "Browser"
+    "Game", "Raycast", "Settings", "Browser", "Camera"
 };
 
         // ============================================================
@@ -109,10 +134,10 @@ namespace ContentWarning
             {
                 new MainSidebarCategory("SELF",     0, TAB_SELF),
                 new MainSidebarCategory("LOBBY",    1, TAB_PLAYERS, TAB_ROOM, TAB_BROWSER),
-                new MainSidebarCategory("VISUALS",  2, TAB_ESP),
+                new MainSidebarCategory("VISUALS",  2, TAB_ESP, TAB_VISUALS),
                 new MainSidebarCategory("WORLD",    3, TAB_SPAWN, TAB_GAME),
                 new MainSidebarCategory("TOOLS",    4, TAB_RAYCAST),
-                new MainSidebarCategory("MISC",     5, TAB_CRASH)
+                new MainSidebarCategory("MISC",     5, TAB_SETTINGS)
             };
         }
 
@@ -346,7 +371,7 @@ namespace ContentWarning
                     for (int t = 0; t < category.Tabs.Length; t++)
                     {
                         int tab = category.Tabs[t];
-                        DrawMainSidebarTab(tab, mainTabNames[tab]);
+                        DrawMainSidebarTab(tab, T(mainTabNames[tab]));
                     }
                 }
 
@@ -592,236 +617,206 @@ namespace ContentWarning
         private GUIStyle brandIWStyle;
         private GUIStyle brandNameStyle;
         private GUIStyle brandGameStyle;
+
         private void DrawBrandBar()
         {
-            // ============================================================
-            // INSIGHTWARE — MINIMAL / SOFT WATERMARK
-            // ============================================================
+            // Watermark is intentionally drawn as a plain IMGUI overlay.
+            // It must not depend on GUILayout/window clip state.
+            if (!watermarkEnabled)
+                return;
 
-            const float x = 10f;
-            const float y = 10f;
+            float scale = Mathf.Clamp(watermarkScale, 0.70f, 1.50f);
+            float opacity = Mathf.Clamp01(watermarkOpacity);
 
-            // Небольшой, ненавязчивый watermark.
-            const float width = 190f;
-            const float height = 23f;
+            const float baseWidth = 190f;
+            const float baseHeight = 23f;
 
-            // ------------------------------------------------------------
-            // Основной фон watermark
-            // ------------------------------------------------------------
+            float width = baseWidth * scale;
+            float height = baseHeight * scale;
 
-            if (brandWatermarkTexture == null)
-            {
-                brandWatermarkTexture = CreateWatermarkTexture(
-                    128,
-                    32,
-                    9,
+            float x = Mathf.Clamp(
+                watermarkX,
+                0f,
+                Mathf.Max(0f, Screen.width - width)
+            );
 
-                    // Очень прозрачный тёмно-синий фон
-                    new Color(
-                        0.025f,
-                        0.040f,
-                        0.075f,
-                        0.42f
-                    ),
-
-                    // Тонкая холодная синяя рамка
-                    new Color(
-                        0.16f,
-                        0.25f,
-                        0.42f,
-                        0.48f
-                    )
-                );
-            }
+            float y = Mathf.Clamp(
+                watermarkY,
+                0f,
+                Mathf.Max(0f, Screen.height - height)
+            );
 
             Color oldColor = GUI.color;
+            Color oldContentColor = GUI.contentColor;
+            Color oldBackgroundColor = GUI.backgroundColor;
+            int oldDepth = GUI.depth;
+            Matrix4x4 oldMatrix = GUI.matrix;
 
-            GUI.color = Color.white;
-
-            GUI.DrawTexture(
-                new Rect(x, y, width, height),
-                brandWatermarkTexture,
-                ScaleMode.StretchToFill,
-                true
-            );
-
-            // ------------------------------------------------------------
-            // IW BADGE
-            // Маленькая rounded-обводка вокруг IW
-            // ------------------------------------------------------------
-
-            const float badgeX = 4f;
-            const float badgeY = 3f;
-            const float badgeWidth = 31f;
-            const float badgeHeight = 17f;
-
-            if (brandIWBadgeTexture == null)
+            try
             {
-                brandIWBadgeTexture = CreateWatermarkTexture(
-                    64,
-                    36,
-                    10,
+                // The watermark is a screen-space overlay. Reset any GUI
+                // matrix/transform inherited from another IMGUI window.
+                GUI.matrix = Matrix4x4.identity;
+                GUI.depth = -10000;
+                GUI.color = new Color(1f, 1f, 1f, opacity);
+                GUI.contentColor = Color.white;
+                GUI.backgroundColor = Color.white;
 
-                    // Почти прозрачная внутренняя заливка
-                    new Color(
-                        0.10f,
-                        0.16f,
-                        0.28f,
-                        0.38f
-                    ),
-
-                    // Мягкая синяя обводка
-                    new Color(
-                        0.28f,
-                        0.40f,
-                        0.62f,
-                        0.65f
-                    )
-                );
-            }
-
-            GUI.DrawTexture(
-                new Rect(
-                    x + badgeX,
-                    y + badgeY,
-                    badgeWidth,
-                    badgeHeight
-                ),
-                brandIWBadgeTexture,
-                ScaleMode.StretchToFill,
-                true
-            );
-
-            // ------------------------------------------------------------
-            // IW
-            // ------------------------------------------------------------
-
-            if (brandIWStyle == null)
-            {
-                brandIWStyle = new GUIStyle(GUI.skin.label)
+                if (brandWatermarkTexture == null)
                 {
-                    alignment = TextAnchor.MiddleCenter,
-                    fontSize = 9,
-                    fontStyle = FontStyle.Bold,
+                    brandWatermarkTexture = CreateWatermarkTexture(
+                        128,
+                        32,
+                        9,
+                        new Color(0.025f, 0.040f, 0.075f, 0.42f),
+                        new Color(0.16f, 0.25f, 0.42f, 0.48f)
+                    );
+                }
 
-                    padding = new RectOffset(0, 0, 0, 0),
-                    margin = new RectOffset(0, 0, 0, 0)
-                };
-
-                brandIWStyle.normal.textColor = new Color(
-                    0.72f,
-                    0.80f,
-                    0.94f,
-                    0.88f
+                GUI.DrawTexture(
+                    new Rect(x, y, width, height),
+                    brandWatermarkTexture,
+                    ScaleMode.StretchToFill,
+                    true
                 );
-            }
 
-            GUI.color = Color.white;
-
-            GUI.Label(
-                new Rect(
-                    x + badgeX,
-                    y + badgeY,
-                    badgeWidth,
-                    badgeHeight
-                ),
-                "IW",
-                brandIWStyle
-            );
-
-            // ------------------------------------------------------------
-            // INSIGHTWARE
-            // ------------------------------------------------------------
-
-            if (brandNameStyle == null)
-            {
-                brandNameStyle = new GUIStyle(GUI.skin.label)
+                if (watermarkShowBadge)
                 {
-                    alignment = TextAnchor.MiddleLeft,
-                    fontSize = 10,
-                    fontStyle = FontStyle.Bold,
+                    if (brandIWBadgeTexture == null)
+                    {
+                        brandIWBadgeTexture = CreateWatermarkTexture(
+                            64,
+                            36,
+                            10,
+                            new Color(0.10f, 0.16f, 0.28f, 0.38f),
+                            new Color(0.28f, 0.40f, 0.62f, 0.65f)
+                        );
+                    }
 
-                    padding = new RectOffset(0, 0, 0, 0),
-                    margin = new RectOffset(0, 0, 0, 0)
-                };
+                    const float badgeX = 4f;
+                    const float badgeY = 3f;
+                    const float badgeWidth = 31f;
+                    const float badgeHeight = 17f;
 
-                brandNameStyle.normal.textColor = new Color(
-                    0.78f,
-                    0.81f,
-                    0.88f,
-                    0.78f
-                );
-            }
+                    GUI.DrawTexture(
+                        new Rect(
+                            x + badgeX * scale,
+                            y + badgeY * scale,
+                            badgeWidth * scale,
+                            badgeHeight * scale
+                        ),
+                        brandIWBadgeTexture,
+                        ScaleMode.StretchToFill,
+                        true
+                    );
 
-            GUI.Label(
-                new Rect(
-                    x + 41f,
-                    y,
-                    72f,
-                    height
-                ),
-                "Insightware",
-                brandNameStyle
-            );
+                    if (brandIWStyle == null)
+                    {
+                        brandIWStyle = new GUIStyle(GUI.skin.label)
+                        {
+                            alignment = TextAnchor.MiddleCenter,
+                            fontSize = 9,
+                            fontStyle = FontStyle.Bold,
+                            padding = new RectOffset(0, 0, 0, 0),
+                            margin = new RectOffset(0, 0, 0, 0)
+                        };
 
-            // ------------------------------------------------------------
-            // Разделитель
-            // ------------------------------------------------------------
+                        brandIWStyle.normal.textColor =
+                            new Color(0.72f, 0.80f, 0.94f, 0.88f);
+                    }
 
-            GUI.color = new Color(
-                0.22f,
-                0.30f,
-                0.44f,
-                0.38f
-            );
+                    GUI.Label(
+                        new Rect(
+                            x + badgeX * scale,
+                            y + badgeY * scale,
+                            badgeWidth * scale,
+                            badgeHeight * scale
+                        ),
+                        "IW",
+                        brandIWStyle
+                    );
+                }
 
-            GUI.DrawTexture(
-                new Rect(
-                    x + 117f,
-                    y + 7f,
-                    1f,
-                    9f
-                ),
-                Texture2D.whiteTexture
-            );
-
-            // ------------------------------------------------------------
-            // CONTENT WARNING
-            // ------------------------------------------------------------
-
-            if (brandGameStyle == null)
-            {
-                brandGameStyle = new GUIStyle(GUI.skin.label)
+                if (watermarkShowName)
                 {
-                    alignment = TextAnchor.MiddleLeft,
-                    fontSize = 8,
-                    fontStyle = FontStyle.Normal,
+                    if (brandNameStyle == null)
+                    {
+                        brandNameStyle = new GUIStyle(GUI.skin.label)
+                        {
+                            alignment = TextAnchor.MiddleLeft,
+                            fontSize = 10,
+                            fontStyle = FontStyle.Bold,
+                            padding = new RectOffset(0, 0, 0, 0),
+                            margin = new RectOffset(0, 0, 0, 0)
+                        };
 
-                    padding = new RectOffset(0, 0, 0, 0),
-                    margin = new RectOffset(0, 0, 0, 0)
-                };
+                        brandNameStyle.normal.textColor =
+                            new Color(0.78f, 0.81f, 0.88f, 0.78f);
+                    }
 
-                brandGameStyle.normal.textColor = new Color(
-                    0.57f,
-                    0.63f,
-                    0.73f,
-                    0.58f
-                );
+                    GUI.Label(
+                        new Rect(
+                            x + 41f * scale,
+                            y,
+                            72f * scale,
+                            height
+                        ),
+                        "Insightware",
+                        brandNameStyle
+                    );
+                }
+
+                if (watermarkShowGame)
+                {
+                    if (brandGameStyle == null)
+                    {
+                        brandGameStyle = new GUIStyle(GUI.skin.label)
+                        {
+                            alignment = TextAnchor.MiddleLeft,
+                            fontSize = 8,
+                            fontStyle = FontStyle.Normal,
+                            padding = new RectOffset(0, 0, 0, 0),
+                            margin = new RectOffset(0, 0, 0, 0)
+                        };
+
+                        // Same visible text color as Insightware.
+                        brandGameStyle.normal.textColor =
+                            new Color(0.78f, 0.81f, 0.88f, 0.78f);
+                    }
+
+                    GUI.DrawTexture(
+                        new Rect(
+                            x + 117f * scale,
+                            y + 7f * scale,
+                            Mathf.Max(1f, scale),
+                            9f * scale
+                        ),
+                        Texture2D.whiteTexture
+                    );
+
+                    GUI.Label(
+                        new Rect(
+                            x + 127f * scale,
+                            y,
+                            58f * scale,
+                            height
+                        ),
+                        "ContentWarning",
+                        brandGameStyle
+                    );
+                }
             }
-
-            GUI.Label(
-                new Rect(
-                    x + 127f,
-                    y,
-                    58f,
-                    height
-                ),
-                "ContentWarning",
-                brandGameStyle
-            );
-
-            GUI.color = oldColor;
+            finally
+            {
+                GUI.matrix = oldMatrix;
+                GUI.color = oldColor;
+                GUI.contentColor = oldContentColor;
+                GUI.backgroundColor = oldBackgroundColor;
+                GUI.depth = oldDepth;
+            }
         }
+
+
 
         private Texture2D CreateWatermarkTexture(
             int textureWidth,
@@ -1209,9 +1204,6 @@ namespace ContentWarning
         {
             UITheme.EnsureInitialized();
 
-            // Watermark
-            DrawBrandBar();
-
             // =========================================================
             // SCENE INFO
             // =========================================================
@@ -1326,6 +1318,9 @@ namespace ContentWarning
 
             if (MenuOpen)
             {
+                Color previousGuiColor = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp(menuOpacity, 0.25f, 1f));
+
                 MenuRect = GUILayout.Window(
                     1,
                     MenuRect,
@@ -1333,6 +1328,8 @@ namespace ContentWarning
                     "",
                     UITheme.Window()
                 );
+
+                GUI.color = previousGuiColor;
             }
 
             // =========================================================
@@ -1385,6 +1382,13 @@ namespace ContentWarning
                     UITheme.Window()
                 );
             }
+
+            // ---------------------------------------------------------
+            // WATERMARK OVERLAY
+            // Draw last so no window, GUILayout group or GUI clip can
+            // hide the watermark. DrawBrandBar() restores all GUI state.
+            // ---------------------------------------------------------
+            DrawBrandBar();
         }
 
         private void BootWindow(int windowID)
@@ -1784,7 +1788,7 @@ namespace ContentWarning
             // Кнопка отмены
             if (connectingCanCancel)
             {
-                if (UITheme.DrawButton("Cancel", 32f))
+                if (UITheme.DrawButton(T("Cancel"), 32f))
                 {
                     CancelConnecting();
                 }
@@ -1792,7 +1796,7 @@ namespace ContentWarning
             else
             {
                 GUI.enabled = false;
-                UITheme.DrawButton("Cancel unavailable", 32f);
+                UITheme.DrawButton(T("Cancel unavailable"), 32f);
                 GUI.enabled = true;
             }
 
@@ -1876,6 +1880,402 @@ namespace ContentWarning
         }
         public bool ShowServerBrowserMenu;
         public Rect ServerBrowserMenuRect = new Rect(600, 200, 560, 600);
+        // ============================================================
+        // MENU LOCALIZATION
+        // ============================================================
+        private enum MenuLanguage
+        {
+            English = 0,
+            Russia = 1
+        }
+
+        private MenuLanguage currentLanguage = MenuLanguage.English;
+
+        private static readonly Dictionary<string, string> RussianTranslations =
+            new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "Camera", "Камера" },
+            { "Custom FOV", "Свободный FOV" },
+            { "Camera Shake", "Тряска камеры" },
+            { "Camera controls for the local player.", "Настройки камеры локального игрока." },
+            { "Camera shake disabled", "Тряска камеры отключена" },
+            { "Camera shake enabled", "Тряска камеры включена" },
+            { "Settings", "Настройки" },
+            { "Misc", "Разное" },
+            { "WATERMARK", "ВАТЕРМАРК" },
+            { "Configure the Insightware watermark shown on screen.", "Настройка водяного знака Insightware на экране." },
+            { "Watermark", "Ватермарк" },
+            { "IW Badge", "Значок IW" },
+            { "Insightware Name", "Название Insightware" },
+            { "Content Warning", "Content Warning" },
+            { "MENU OPACITY", "ПРОЗРАЧНОСТЬ МЕНЮ" },
+            { "Controls the transparency of the main menu.", "Настройка прозрачности главного меню." },
+            { "MENU KEYBIND", "КЛАВИША МЕНЮ" },
+            { "Choose the keyboard key used to open and close the menu.", "Выберите клавишу для открытия и закрытия меню." },
+            { "Open / Close", "Открыть / Закрыть" },
+            { "Press a key...", "Нажмите клавишу..." },
+            { "Press any keyboard key to assign it. Escape cancels.", "Нажмите любую клавишу. Escape отменяет действие." },
+            { "CONFIGURATION", "КОНФИГУРАЦИЯ" },
+            { "Restore watermark, opacity and keybind settings to default.", "Вернуть настройки ватермарка, прозрачности и клавиши к значениям по умолчанию." },
+            { "Reset Interface Settings", "Сбросить настройки интерфейса" },
+            { "Badge", "Значок" },
+            { "Scale", "Масштаб" },
+            { "Position X", "Позиция X" },
+            { "Position Y", "Позиция Y" },
+            { "Self", "Игрок" },
+            { "Players", "Игроки" },
+            { "ESP", "ESP" },
+            { "Spawn", "Спавн" },
+            { "Room", "Комната" },
+            { "Game", "Игра" },
+            { "Raycast", "Raycast" },
+            { "Browser", "Браузер" },
+            { "Lobby", "Лобби" },
+            { "Visuals", "Визуализация" },
+            { "World", "Мир" },
+            { "Tools", "Инструменты" },
+
+            { "LANGUAGE", "ЯЗЫК" },
+            { "MENU LANGUAGE", "ЯЗЫК МЕНЮ" },
+            { "English", "English" },
+            { "Russia", "Russia" },
+            { "Interface language", "Язык интерфейса" },
+            { "Translate menu titles, functions and descriptions.", "Переводит заголовки, функции и описания меню." },
+            { "Changes apply immediately.", "Изменения применяются сразу." },
+            { "Menu language is saved and restored after restart.", "Язык меню сохраняется и восстанавливается после перезапуска." },
+
+            { "SURVIVAL", "ВЫЖИВАНИЕ" },
+            { "MOVEMENT", "ПЕРЕДВИЖЕНИЕ" },
+            { "PROTECTION", "ЗАЩИТА" },
+            { "Infinite Health", "Бесконечное здоровье" },
+            { "Infinite Stamina", "Бесконечная выносливость" },
+            { "Infinite Oxygen", "Бесконечный кислород" },
+            { "Infinite Battery", "Бесконечная батарея" },
+            { "No Death Penalty", "Без штрафа за смерть" },
+            { "Speed", "Скорость" },
+            { "Multiplier", "Множитель" },
+            { "Infinite Jump", "Бесконечный прыжок" },
+            { "NoClip", "NoClip" },
+            { "Anti-Shock", "Защита от шока" },
+            { "Anti-Ragdoll", "Защита от ragdoll" },
+            { "Search", "Поиск" },
+            { "Select", "Выбрать" },
+            { "Apply", "Применить" },
+            { "Reset", "Сбросить" },
+            { "Close", "Закрыть" },
+            { "Clear", "Очистить" },
+            { "Refresh", "Обновить" },
+            { "Start Game", "Начать игру" },
+            { "Stop Game", "Остановить игру" },
+            { "Next Day", "Следующий день" },
+            { "Day", "День" },
+            { "Night", "Ночь" },
+            { "AGGRESSION CONTROL", "УПРАВЛЕНИЕ АГРО" },
+            { "ALL PLAYERS", "ВСЕ ИГРОКИ" },
+            { "GAME CONTROL", "УПРАВЛЕНИЕ ИГРОЙ" },
+            { "Health", "Здоровье" },
+            { "INSPECTED OBJECT", "ПРОСМОТР ОБЪЕКТА" },
+            { "ITEM", "ПРЕДМЕТ" },
+            { "LOBBY", "ЛОББИ" },
+            { "LOCAL PLAYER", "ЛОКАЛЬНЫЙ ИГРОК" },
+            { "MODE", "РЕЖИМ" },
+            { "MONSTER CONTROL", "УПРАВЛЕНИЕ МОНСТРАМИ" },
+            { "Monsters will aggro on:", "Монстры будут атаковать:" },
+            { "No Knockback", "Без отбрасывания" },
+            { "No object inspected.", "Объект не выбран для просмотра." },
+            { "No players found", "Игроки не найдены" },
+            { "No target selected", "Цель не выбрана" },
+            { "ONLINE", "В СЕТИ" },
+            { "Oxygen", "Кислород" },
+            { "PLAYERS", "ИГРОКИ" },
+            { "Prevent Money Loss", "Защита от потери денег" },
+            { "QUICK ACTIONS", "БЫСТРЫЕ ДЕЙСТВИЯ" },
+            { "RAYCAST", "RAYCAST" },
+            { "SELECTED", "ВЫБРАНО" },
+            { "SELF", "ИГРОК" },
+            { "Select Target", "Выбор цели" },
+            { "Set nickname for ALL players:", "Установить никнейм ВСЕМ игрокам:" },
+            { "TELEPORT", "ТЕЛЕПОРТ" },
+            { "Targets and display controls", "Управление целями и отображением" },
+            { "Text Size", "Размер текста" },
+            { "These actions will crash/destroy the lobby!", "Эти действия могут вывести лобби из строя!" },
+            { "Use responsibly!", "Используйте осторожно!" },
+            { "WARNING!", "ВНИМАНИЕ!" }
+        };
+
+        private string T(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+
+            if (currentLanguage == MenuLanguage.Russia &&
+                RussianTranslations.TryGetValue(text, out string translated))
+            {
+                return translated;
+            }
+
+            return text;
+        }
+
+        private void LoadMenuLanguage()
+        {
+            currentLanguage = (MenuLanguage)Mathf.Clamp(
+                PlayerPrefs.GetInt("Insightware.MenuLanguage", (int)MenuLanguage.English),
+                0,
+                1
+            );
+        }
+
+        private void SaveMenuLanguage(MenuLanguage language)
+        {
+            currentLanguage = language;
+            PlayerPrefs.SetInt("Insightware.MenuLanguage", (int)language);
+            PlayerPrefs.Save();
+        }
+
+        private void LoadMenuVisualSettings()
+        {
+            menuOpacity = Mathf.Clamp01(PlayerPrefs.GetFloat("Insightware.MenuOpacity", 0.96f));
+            menuToggleKey = (KeyCode)Mathf.Clamp(
+                PlayerPrefs.GetInt("Insightware.MenuToggleKey", (int)KeyCode.Insert),
+                (int)KeyCode.None,
+                (int)KeyCode.Joystick8Button19
+            );
+
+            if (menuToggleKey == KeyCode.None)
+                menuToggleKey = KeyCode.Insert;
+
+            watermarkEnabled = PlayerPrefs.GetInt("Insightware.Watermark.Enabled", 1) != 0;
+            watermarkShowBadge = PlayerPrefs.GetInt("Insightware.Watermark.Badge", 1) != 0;
+            watermarkShowName = PlayerPrefs.GetInt("Insightware.Watermark.Name", 1) != 0;
+            watermarkShowGame = PlayerPrefs.GetInt("Insightware.Watermark.Game", 1) != 0;
+            watermarkOpacity = Mathf.Clamp01(PlayerPrefs.GetFloat("Insightware.Watermark.Opacity", 0.72f));
+            watermarkScale = Mathf.Clamp(PlayerPrefs.GetFloat("Insightware.Watermark.Scale", 1.0f), 0.70f, 1.50f);
+            watermarkX = Mathf.Clamp(PlayerPrefs.GetFloat("Insightware.Watermark.X", 10f), 0f, 5000f);
+            watermarkY = Mathf.Clamp(PlayerPrefs.GetFloat("Insightware.Watermark.Y", 10f), 0f, 5000f);
+        }
+
+        private void SaveMenuVisualSettings()
+        {
+            PlayerPrefs.SetFloat("Insightware.MenuOpacity", menuOpacity);
+            PlayerPrefs.SetInt("Insightware.MenuToggleKey", (int)menuToggleKey);
+
+            PlayerPrefs.SetInt("Insightware.Watermark.Enabled", watermarkEnabled ? 1 : 0);
+            PlayerPrefs.SetInt("Insightware.Watermark.Badge", watermarkShowBadge ? 1 : 0);
+            PlayerPrefs.SetInt("Insightware.Watermark.Name", watermarkShowName ? 1 : 0);
+            PlayerPrefs.SetInt("Insightware.Watermark.Game", watermarkShowGame ? 1 : 0);
+            PlayerPrefs.SetFloat("Insightware.Watermark.Opacity", watermarkOpacity);
+            PlayerPrefs.SetFloat("Insightware.Watermark.Scale", watermarkScale);
+            PlayerPrefs.SetFloat("Insightware.Watermark.X", watermarkX);
+            PlayerPrefs.SetFloat("Insightware.Watermark.Y", watermarkY);
+            PlayerPrefs.Save();
+        }
+
+        private void ResetMenuVisualSettings()
+        {
+            menuOpacity = 0.96f;
+            menuToggleKey = KeyCode.Insert;
+            waitingForMenuKey = false;
+
+            watermarkEnabled = true;
+            watermarkShowBadge = true;
+            watermarkShowName = true;
+            watermarkShowGame = true;
+            watermarkOpacity = 0.72f;
+            watermarkScale = 1.0f;
+            watermarkX = 10f;
+            watermarkY = 10f;
+
+            SaveMenuVisualSettings();
+        }
+
+        private string FormatSliderValue(float value)
+        {
+            return Mathf.RoundToInt(value * 100f) + "%";
+        }
+
+        private void DrawSettingsTab()
+        {
+            UITheme.SectionLabel(T("MENU LANGUAGE"));
+            GUILayout.Space(2f);
+
+            GUILayout.Label(T("Interface language"), UITheme.Header, GUILayout.Height(22f));
+            GUILayout.Label(T("Translate menu titles, functions and descriptions."), UITheme.Label);
+            GUILayout.Label(T("Changes apply immediately."), UITheme.Label);
+            GUILayout.Space(7f);
+
+            bool englishSelected = currentLanguage == MenuLanguage.English;
+            bool russiaSelected = currentLanguage == MenuLanguage.Russia;
+
+            GUILayout.BeginHorizontal();
+            if (UITheme.DrawButton(englishSelected ? "✓  English" : "English", 34f))
+                SaveMenuLanguage(MenuLanguage.English);
+            GUILayout.Space(6f);
+            if (UITheme.DrawButton(russiaSelected ? "✓  Russia" : "Russia", 34f))
+                SaveMenuLanguage(MenuLanguage.Russia);
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(12f);
+            UITheme.Divider(8f);
+
+            // ============================================================
+            // WATERMARK
+            // ============================================================
+            UITheme.SectionLabel(T("WATERMARK"));
+            GUILayout.Label(T("Configure the Insightware watermark shown on screen."), UITheme.Label);
+            GUILayout.Space(4f);
+
+            bool newWatermarkEnabled = UITheme.DrawToggleButton(T("Watermark"), watermarkEnabled, 30f);
+            if (newWatermarkEnabled != watermarkEnabled)
+            {
+                watermarkEnabled = newWatermarkEnabled;
+                SaveMenuVisualSettings();
+            }
+
+            GUILayout.Space(4f);
+
+            if (watermarkEnabled)
+            {
+                bool newWatermarkShowBadge = UITheme.DrawToggleButton(T("IW Badge"), watermarkShowBadge, 30f);
+                if (newWatermarkShowBadge != watermarkShowBadge)
+                {
+                    watermarkShowBadge = newWatermarkShowBadge;
+                    SaveMenuVisualSettings();
+                }
+
+                bool newWatermarkShowName = UITheme.DrawToggleButton(T("Insightware Name"), watermarkShowName, 30f);
+                if (newWatermarkShowName != watermarkShowName)
+                {
+                    watermarkShowName = newWatermarkShowName;
+                    SaveMenuVisualSettings();
+                }
+
+                bool newWatermarkShowGame = UITheme.DrawToggleButton(T("Content Warning"), watermarkShowGame, 30f);
+                if (newWatermarkShowGame != watermarkShowGame)
+                {
+                    watermarkShowGame = newWatermarkShowGame;
+                    SaveMenuVisualSettings();
+                }
+
+                GUILayout.Space(3f);
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(T("Opacity"), UITheme.Label, GUILayout.Width(105f));
+                float oldWatermarkOpacity = watermarkOpacity;
+                watermarkOpacity = GUILayout.HorizontalSlider(watermarkOpacity, 0.10f, 1.00f, GUILayout.ExpandWidth(true));
+                GUILayout.Label(FormatSliderValue(watermarkOpacity), UITheme.Label, GUILayout.Width(42f));
+                GUILayout.EndHorizontal();
+                if (!Mathf.Approximately(oldWatermarkOpacity, watermarkOpacity))
+                    SaveMenuVisualSettings();
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(T("Scale"), UITheme.Label, GUILayout.Width(105f));
+                float oldWatermarkScale = watermarkScale;
+                watermarkScale = GUILayout.HorizontalSlider(watermarkScale, 0.70f, 1.50f, GUILayout.ExpandWidth(true));
+                GUILayout.Label(watermarkScale.ToString("0.00") + "x", UITheme.Label, GUILayout.Width(42f));
+                GUILayout.EndHorizontal();
+                if (!Mathf.Approximately(oldWatermarkScale, watermarkScale))
+                    SaveMenuVisualSettings();
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(T("Position X"), UITheme.Label, GUILayout.Width(105f));
+                float oldWatermarkX = watermarkX;
+                watermarkX = GUILayout.HorizontalSlider(watermarkX, 0f, Mathf.Max(100f, Screen.width - 190f), GUILayout.ExpandWidth(true));
+                GUILayout.Label(Mathf.RoundToInt(watermarkX).ToString(), UITheme.Label, GUILayout.Width(42f));
+                GUILayout.EndHorizontal();
+                if (!Mathf.Approximately(oldWatermarkX, watermarkX))
+                    SaveMenuVisualSettings();
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(T("Position Y"), UITheme.Label, GUILayout.Width(105f));
+                float oldWatermarkY = watermarkY;
+                watermarkY = GUILayout.HorizontalSlider(watermarkY, 0f, Mathf.Max(100f, Screen.height - 30f), GUILayout.ExpandWidth(true));
+                GUILayout.Label(Mathf.RoundToInt(watermarkY).ToString(), UITheme.Label, GUILayout.Width(42f));
+                GUILayout.EndHorizontal();
+                if (!Mathf.Approximately(oldWatermarkY, watermarkY))
+                    SaveMenuVisualSettings();
+            }
+
+            GUILayout.Space(10f);
+            UITheme.Divider(8f);
+
+            // ============================================================
+            // MENU OPACITY
+            // ============================================================
+            UITheme.SectionLabel(T("MENU OPACITY"));
+            GUILayout.Label(T("Controls the transparency of the main menu."), UITheme.Label);
+            GUILayout.Space(3f);
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(T("Opacity"), UITheme.Label, GUILayout.Width(105f));
+            float oldMenuOpacity = menuOpacity;
+            menuOpacity = GUILayout.HorizontalSlider(menuOpacity, 0.25f, 1.00f, GUILayout.ExpandWidth(true));
+            GUILayout.Label(FormatSliderValue(menuOpacity), UITheme.Label, GUILayout.Width(42f));
+            GUILayout.EndHorizontal();
+            if (!Mathf.Approximately(oldMenuOpacity, menuOpacity))
+                SaveMenuVisualSettings();
+
+            GUILayout.Space(10f);
+            UITheme.Divider(8f);
+
+            // ============================================================
+            // MENU KEYBIND
+            // ============================================================
+            UITheme.SectionLabel(T("MENU KEYBIND"));
+            GUILayout.Label(T("Choose the keyboard key used to open and close the menu."), UITheme.Label);
+            GUILayout.Space(4f);
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(T("Open / Close"), UITheme.Label, GUILayout.Width(105f));
+
+            string keyButtonText = waitingForMenuKey
+                ? T("Press a key...")
+                : menuToggleKey.ToString();
+
+            if (UITheme.DrawButton(keyButtonText, 30f))
+            {
+                waitingForMenuKey = true;
+            }
+
+            GUILayout.EndHorizontal();
+
+            if (waitingForMenuKey)
+            {
+                GUILayout.Label(T("Press any keyboard key to assign it. Escape cancels."), UITheme.Label);
+
+                Event evt = Event.current;
+                if (evt != null && evt.type == EventType.KeyDown)
+                {
+                    if (evt.keyCode == KeyCode.Escape)
+                    {
+                        waitingForMenuKey = false;
+                        evt.Use();
+                    }
+                    else if (evt.keyCode != KeyCode.None)
+                    {
+                        menuToggleKey = evt.keyCode;
+                        waitingForMenuKey = false;
+                        SaveMenuVisualSettings();
+                        evt.Use();
+                    }
+                }
+            }
+
+            GUILayout.Space(10f);
+            UITheme.Divider(8f);
+
+            // ============================================================
+            // RESET
+            // ============================================================
+            UITheme.SectionLabel(T("CONFIGURATION"));
+            GUILayout.Label(T("Restore watermark, opacity and keybind settings to default."), UITheme.Label);
+            GUILayout.Space(4f);
+
+            if (UITheme.DrawButton(T("Reset Interface Settings"), 32f))
+                ResetMenuVisualSettings();
+        }
+
+
         private void MainWindow(int windowID)
         {
             // Иконка продукта в левом верхнем углу окна.
@@ -2237,52 +2637,53 @@ namespace ContentWarning
             // SELF
             // ============================================================
 
-            DrawCategory("Self", 0);
+            DrawCategory(T("Self"), 0);
 
-            DrawTab(TAB_SELF, "Self");
+            DrawTab(TAB_SELF, T("Self"));
 
             // ============================================================
             // LOBBY
             // ============================================================
 
-            DrawCategory("Lobby", 1);
+            DrawCategory(T("Lobby"), 1);
 
-            DrawTab(TAB_PLAYERS, "Players");
-            DrawTab(TAB_ROOM, "Room");
-            DrawTab(TAB_BROWSER, "Browser");
+            DrawTab(TAB_PLAYERS, T("Players"));
+            DrawTab(TAB_ROOM, T("Room"));
+            DrawTab(TAB_BROWSER, T("Browser"));
 
             // ============================================================
             // VISUALS
             // ============================================================
 
-            DrawCategory("Visuals", 2);
+            DrawCategory(T("Visuals"), 2);
 
-            DrawTab(TAB_ESP, "ESP");
+            DrawTab(TAB_ESP, T("ESP"));
+            DrawTab(TAB_VISUALS, T("Camera"));
 
             // ============================================================
             // WORLD
             // ============================================================
 
-            DrawCategory("World", 3);
+            DrawCategory(T("World"), 3);
 
-            DrawTab(TAB_SPAWN, "Spawn");
-            DrawTab(TAB_GAME, "Game");
+            DrawTab(TAB_SPAWN, T("Spawn"));
+            DrawTab(TAB_GAME, T("Game"));
 
             // ============================================================
             // TOOLS
             // ============================================================
 
-            DrawCategory("Tools", 4);
+            DrawCategory(T("Tools"), 4);
 
-            DrawTab(TAB_RAYCAST, "Raycast");
+            DrawTab(TAB_RAYCAST, T("Raycast"));
 
             // ============================================================
             // MISC
             // ============================================================
 
-            DrawCategory("Misc", 5);
+            DrawCategory(T("Misc"), 5);
 
-            DrawTab(TAB_CRASH, "Crash");
+            DrawTab(TAB_SETTINGS, T("Settings"));
 
             // ============================================================
             // BOTTOM
@@ -2352,6 +2753,10 @@ namespace ContentWarning
                     DrawEspTab();
                     break;
 
+                case TAB_VISUALS:
+                    DrawVisualsTab();
+                    break;
+
                 case TAB_SPAWN:
                     DrawSpawnTab();
                     break;
@@ -2368,8 +2773,8 @@ namespace ContentWarning
                     DrawRaycastTab();
                     break;
 
-                case TAB_CRASH:
-                    DrawCrashTab();
+                case TAB_SETTINGS:
+                    DrawSettingsTab();
                     break;
 
                 case TAB_BROWSER:
@@ -2395,7 +2800,7 @@ namespace ContentWarning
             ));
         }
 
-       
+
 
         private void DumpRelevantMethods(Type type, string label)
         {
@@ -2803,6 +3208,8 @@ namespace ContentWarning
 
         private void Start()
         {
+            LoadMenuLanguage();
+            LoadMenuVisualSettings();
             GameplayProtection.Install(); SyncGameplayProtection();
             ESPRenderer.SetMaxDistance(ESP_MAX_DISTANCE);
             if (PhotonNetwork.NetworkingClient != null)
@@ -3283,87 +3690,97 @@ namespace ContentWarning
             {
                 PhotonNetwork.NetworkingClient.EventReceived -= OnPhotonEvent;
             }
+
+            // Восстанавливаем состояние визуальных модулей.
+            try
+            {
+                if (cameraShakeDisabled) SetCameraShakeDisabled(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("Visual cleanup failed: " + ex.Message);
+            }
         }
 
 
         private void DrawCrashTab()
         {
-            UITheme.SectionLabel("WARNING!");
+            UITheme.SectionLabel(T("WARNING!"));
             GUI.color = Color.red;
-            GUILayout.Label("These actions will crash/destroy the lobby!", UITheme.Label);
-            GUILayout.Label("Use responsibly!", UITheme.Label);
+            GUILayout.Label(T("These actions will crash/destroy the lobby!"), UITheme.Label);
+            GUILayout.Label(T("Use responsibly!"), UITheme.Label);
             GUI.color = Color.white;
 
             UITheme.Divider(10f);
 
-            UITheme.SectionLabel("Crash Methods");
+            UITheme.SectionLabel(T("Crash Methods"));
 
             // Метод 1: RPC Flood
             GUI.color = new Color(1f, 0.3f, 0.3f);
-            if (UITheme.DrawButton("RPC Flood (Host)", 35f))
+            if (UITheme.DrawButton(T("RPC Flood (Host)"), 35f))
             {
                 LobbyController.CrashLobbyRPCFlood();
             }
 
             // Метод 2: Instantiate Flood
             GUI.color = new Color(1f, 0.5f, 0f);
-            if (UITheme.DrawButton("Instantiate Flood (Host)", 35f))
+            if (UITheme.DrawButton(T("Instantiate Flood (Host)"), 35f))
             {
                 LobbyController.CrashLobbyInstantiateFlood();
             }
 
             // Метод 3: Memory Leak
             GUI.color = new Color(1f, 0f, 0.5f);
-            if (UITheme.DrawButton("Memory Leak (Host)", 35f))
+            if (UITheme.DrawButton(T("Memory Leak (Host)"), 35f))
             {
                 LobbyController.CrashLobbyMemoryLeak();
             }
 
             // Метод 4: Destroy Everything
             GUI.color = new Color(0.8f, 0.3f, 1f);
-            if (UITheme.DrawButton("Destroy Everything (Host)", 35f))
+            if (UITheme.DrawButton(T("Destroy Everything (Host)"), 35f))
             {
                 LobbyController.DestroyEverything();
             }
 
             // Метод 5: Kick All
             GUI.color = new Color(1f, 0.8f, 0f);
-            if (UITheme.DrawButton("Kick All Players (Host)", 35f))
+            if (UITheme.DrawButton(T("Kick All Players (Host)"), 35f))
             {
                 LobbyController.KickAllPlayers();
             }
 
             // Метод 6: Infinite Loop
             GUI.color = new Color(0.3f, 0.8f, 1f);
-            if (UITheme.DrawButton("Infinite Loop (Host)", 35f))
+            if (UITheme.DrawButton(T("Infinite Loop (Host)"), 35f))
             {
                 LobbyController.CrashLobbyInfiniteLoop();
             }
 
             // Метод 7: Network Spam
             GUI.color = new Color(0.3f, 1f, 0.3f);
-            if (UITheme.DrawButton("Network Spam (Host)", 35f))
+            if (UITheme.DrawButton(T("Network Spam (Host)"), 35f))
             {
                 LobbyController.CrashLobbyNetworkSpam();
             }
 
             // Метод 8: Overflow
             GUI.color = new Color(1f, 0.5f, 0.5f);
-            if (UITheme.DrawButton("Lobby Overflow (Host)", 35f))
+            if (UITheme.DrawButton(T("Lobby Overflow (Host)"), 35f))
             {
                 LobbyController.CrashLobbyOverflow();
             }
 
             // Метод 9: Exception
             GUI.color = new Color(1f, 0f, 1f);
-            if (UITheme.DrawButton("Throw Exception (Host)", 35f))
+            if (UITheme.DrawButton(T("Throw Exception (Host)"), 35f))
             {
                 LobbyController.CrashLobbyException();
             }
 
             // Метод 10: Destabilize
             GUI.color = new Color(0.5f, 0.5f, 1f);
-            if (UITheme.DrawButton("Destabilize Room (Host)", 35f))
+            if (UITheme.DrawButton(T("Destabilize Room (Host)"), 35f))
             {
                 LobbyController.DestabilizeRoom();
             }
@@ -3376,8 +3793,8 @@ namespace ContentWarning
 
         private void AggroWindow(int windowID)
         {
-            UITheme.SectionLabel("Select Target");
-            GUILayout.Label("Monsters will aggro on:", UITheme.Label);
+            UITheme.SectionLabel(T("Select Target"));
+            GUILayout.Label(T("Monsters will aggro on:"), UITheme.Label);
 
             if (Time.time - aggroUpdateTimer > 1f)
             {
@@ -3395,7 +3812,7 @@ namespace ContentWarning
                 GUILayout.Label($"Target: {targetName}{(isLocal ? " (YOU)" : "")}", UITheme.Header);
 
                 GUILayout.BeginHorizontal();
-                if (UITheme.DrawButton("Clear Target", 25f))
+                if (UITheme.DrawButton(T("Clear Target"), 25f))
                 {
                     selectedAggroTarget = null;
                     aggroForceActive = false;
@@ -3405,12 +3822,12 @@ namespace ContentWarning
             }
             else
             {
-                GUILayout.Label("No target selected", UITheme.Label);
+                GUILayout.Label(T("No target selected"), UITheme.Label);
             }
 
             UITheme.Divider(5f);
 
-            UITheme.SectionLabel("Players");
+            UITheme.SectionLabel(T("Players"));
 
             aggroScrollPos = UITheme.BeginScrollView(aggroScrollPos, GUILayout.Width(230), GUILayout.Height(150));
 
@@ -3442,7 +3859,7 @@ namespace ContentWarning
             }
             else
             {
-                GUILayout.Label("No players found", UITheme.Label);
+                GUILayout.Label(T("No players found"), UITheme.Label);
             }
 
             UITheme.EndScrollView();
@@ -3746,7 +4163,7 @@ namespace ContentWarning
             SelfMenuRect.width = 690f;
             SelfMenuRect.height = 545f;
 
-            GUILayout.Label("SELF", UITheme.Header, GUILayout.Height(20f));
+            GUILayout.Label(T("SELF"), UITheme.Header, GUILayout.Height(20f));
 
             GUILayout.Label(
                 "Local player controls and protection",
@@ -3764,23 +4181,23 @@ namespace ContentWarning
 
             GUILayout.BeginVertical(GUILayout.Width(325f));
 
-            UITheme.SectionLabel("SURVIVAL");
+            UITheme.SectionLabel(T("SURVIVAL"));
 
-            bool newInfHealth = UITheme.DrawToggleButton("Infinite Health", infHealth, 30f);
+            bool newInfHealth = UITheme.DrawToggleButton(T("Infinite Health"), infHealth, 30f);
             if (newInfHealth != infHealth)
             {
                 infHealth = newInfHealth;
                 logger.LogInfo($"Infinite Health: {(infHealth ? "ON" : "OFF")}");
             }
 
-            bool newInfStamina = UITheme.DrawToggleButton("Infinite Stamina", infStamina, 30f);
+            bool newInfStamina = UITheme.DrawToggleButton(T("Infinite Stamina"), infStamina, 30f);
             if (newInfStamina != infStamina)
             {
                 infStamina = newInfStamina;
                 logger.LogInfo($"Infinite Stamina: {(infStamina ? "ON" : "OFF")}");
             }
 
-            bool newInfOxy = UITheme.DrawToggleButton("Infinite Oxygen", infOxy, 30f);
+            bool newInfOxy = UITheme.DrawToggleButton(T("Infinite Oxygen"), infOxy, 30f);
             if (newInfOxy != infOxy)
             {
                 infOxy = newInfOxy;
@@ -3797,12 +4214,12 @@ namespace ContentWarning
                 infBattery = newInfBattery;
                 logger.LogInfo($"Infinite Battery: {(infBattery ? "ON" : "OFF")}");
             }
-            bool newNoDeathPenalty = UITheme.DrawToggleButton("No Death Penalty", noDeathPenalty, 30f); 
+            bool newNoDeathPenalty = UITheme.DrawToggleButton(T("No Death Penalty"), noDeathPenalty, 30f);
             if (newNoDeathPenalty != noDeathPenalty)
-            { 
+            {
                 noDeathPenalty = newNoDeathPenalty;
                 logger.LogInfo($"No Death Penalty: {(noDeathPenalty ? "ON" : "OFF")}");
-                SyncGameplayProtection(); 
+                SyncGameplayProtection();
             }
 
             GUILayout.Space(8f);
@@ -3811,11 +4228,11 @@ namespace ContentWarning
             // MOVEMENT
             // =========================================================
 
-            UITheme.SectionLabel("MOVEMENT");
+            UITheme.SectionLabel(T("MOVEMENT"));
 
             GUILayout.BeginHorizontal();
 
-            bool newSpeedEnabled = UITheme.DrawToggleButton("Speed", speedEnabled, 30f);
+            bool newSpeedEnabled = UITheme.DrawToggleButton(T("Speed"), speedEnabled, 30f);
             if (newSpeedEnabled != speedEnabled)
             {
                 speedEnabled = newSpeedEnabled;
@@ -3836,7 +4253,7 @@ namespace ContentWarning
                 GUILayout.BeginHorizontal();
                 GUILayout.Space(4f);
 
-                GUILayout.Label("Multiplier", UITheme.Label, GUILayout.Width(70f));
+                GUILayout.Label(T("Multiplier"), UITheme.Label, GUILayout.Width(70f));
 
                 speedMultiplier = GUILayout.HorizontalSlider(
                     speedMultiplier,
@@ -3854,7 +4271,7 @@ namespace ContentWarning
                 GUILayout.Space(2f);
             }
 
-            bool newInfJump = UITheme.DrawToggleButton("Infinite Jump", infJump, 30f);
+            bool newInfJump = UITheme.DrawToggleButton(T("Infinite Jump"), infJump, 30f);
             if (newInfJump != infJump)
             {
                 infJump = newInfJump;
@@ -3911,7 +4328,7 @@ namespace ContentWarning
                 GUILayout.BeginHorizontal();
                 GUILayout.Space(4f);
 
-                GUILayout.Label("Speed", UITheme.Label, GUILayout.Width(70f));
+                GUILayout.Label(T("Speed"), UITheme.Label, GUILayout.Width(70f));
 
                 noClipSpeed = GUILayout.HorizontalSlider(
                     noClipSpeed,
@@ -3963,9 +4380,9 @@ namespace ContentWarning
 
             GUILayout.BeginVertical(GUILayout.Width(325f));
 
-            UITheme.SectionLabel("PROTECTION");
+            UITheme.SectionLabel(T("PROTECTION"));
 
-            bool newAntiShock = UITheme.DrawToggleButton("Anti-Shock", antiShock, 30f);
+            bool newAntiShock = UITheme.DrawToggleButton(T("Anti-Shock"), antiShock, 30f);
             if (newAntiShock != antiShock)
             {
                 antiShock = newAntiShock;
@@ -3976,7 +4393,7 @@ namespace ContentWarning
                 logger.LogInfo($"Anti-Shock: {(antiShock ? "ON" : "OFF")}");
             }
 
-            bool newAntiRagdoll = UITheme.DrawToggleButton("Anti-Ragdoll", antiRagdoll, 30f);
+            bool newAntiRagdoll = UITheme.DrawToggleButton(T("Anti-Ragdoll"), antiRagdoll, 30f);
             if (newAntiRagdoll != antiRagdoll)
             {
                 antiRagdoll = newAntiRagdoll;
@@ -3987,19 +4404,19 @@ namespace ContentWarning
                 logger.LogInfo($"Anti-Ragdoll: {(antiRagdoll ? "ON" : "OFF")}");
             }
 
-            bool newNoKnockback = UITheme.DrawToggleButton("No Knockback", noKnockback, 30f);
+            bool newNoKnockback = UITheme.DrawToggleButton(T("No Knockback"), noKnockback, 30f);
             if (newNoKnockback != noKnockback) { noKnockback = newNoKnockback; logger.LogInfo($"No Knockback: {(noKnockback ? "ON" : "OFF")}"); SyncGameplayProtection(); }
 
             GUILayout.Space(8f);
 
-            UITheme.SectionLabel("TELEPORT");
+            UITheme.SectionLabel(T("TELEPORT"));
 
-            if (UITheme.DrawButton("Teleport To Dome", 30f))
+            if (UITheme.DrawButton(T("Teleport To Dome"), 30f))
                 TeleportSelfToDome();
 
             GUILayout.Space(8f);
 
-            UITheme.SectionLabel("LOCAL PLAYER");
+            UITheme.SectionLabel(T("LOCAL PLAYER"));
 
             Player localPlayer = Player.localPlayer;
 
@@ -4024,13 +4441,13 @@ namespace ContentWarning
             if (localPlayer != null && localPlayer.data != null)
             {
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("Health", UITheme.Label, GUILayout.Width(60f));
+                GUILayout.Label(T("Health"), UITheme.Label, GUILayout.Width(60f));
                 GUILayout.FlexibleSpace();
                 GUILayout.Label(localPlayer.data.health.ToString("0"), UITheme.Label, GUILayout.Width(50f));
                 GUILayout.EndHorizontal();
 
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("Oxygen", UITheme.Label, GUILayout.Width(60f));
+                GUILayout.Label(T("Oxygen"), UITheme.Label, GUILayout.Width(60f));
                 GUILayout.FlexibleSpace();
                 GUILayout.Label(localPlayer.data.remainingOxygen.ToString("0"), UITheme.Label, GUILayout.Width(50f));
                 GUILayout.EndHorizontal();
@@ -4075,7 +4492,7 @@ namespace ContentWarning
         {
             // Compact tool-oriented layout: controls first, mode grid second,
             // context-sensitive content last. No oversized cards or redundant chrome.
-            GUILayout.Label("RAYCAST", UITheme.Header, GUILayout.Height(20f));
+            GUILayout.Label(T("RAYCAST"), UITheme.Header, GUILayout.Height(20f));
 
             // ---------------------------------------------------------
             // TOP BAR: enable + distance
@@ -4100,7 +4517,7 @@ namespace ContentWarning
                 GUILayout.Height(28f)
             );
 
-            if (UITheme.DrawButton("-", 24f))
+            if (UITheme.DrawButton(T("-"), 24f))
                 DuplicateController.SetDistance(
                     Mathf.Max(1f, DuplicateController.GetDistance() - 1f)
                 );
@@ -4112,7 +4529,7 @@ namespace ContentWarning
                 GUILayout.Height(28f)
             );
 
-            if (UITheme.DrawButton("+", 24f))
+            if (UITheme.DrawButton(T("+"), 24f))
                 DuplicateController.SetDistance(
                     DuplicateController.GetDistance() + 1f
                 );
@@ -4124,7 +4541,7 @@ namespace ContentWarning
             // ---------------------------------------------------------
             // MODE GRID
             // ---------------------------------------------------------
-            UITheme.SectionLabel("MODE");
+            UITheme.SectionLabel(T("MODE"));
 
             DuplicateController.RayToolMode currentMode = DuplicateController.Mode;
 
@@ -4274,7 +4691,7 @@ namespace ContentWarning
             {
                 case DuplicateController.RayToolMode.Inspect:
                     UITheme.Divider(4f);
-                    GUILayout.Label("INSPECTED OBJECT", UITheme.Label);
+                    GUILayout.Label(T("INSPECTED OBJECT"), UITheme.Label);
 
                     rayInspectScrollPos = UITheme.BeginScrollView(
                         rayInspectScrollPos,
@@ -4283,7 +4700,7 @@ namespace ContentWarning
 
                     if (DuplicateController.LastInspectLines.Count == 0)
                     {
-                        GUILayout.Label("No object inspected.", UITheme.Label);
+                        GUILayout.Label(T("No object inspected."), UITheme.Label);
                     }
                     else
                     {
@@ -4298,7 +4715,7 @@ namespace ContentWarning
                     UITheme.Divider(4f);
 
                     GUILayout.BeginHorizontal();
-                    GUILayout.Label("ITEM", UITheme.Label, GUILayout.Width(35f));
+                    GUILayout.Label(T("ITEM"), UITheme.Label, GUILayout.Width(35f));
                     GUILayout.Label(
                         itemList[selectedRaySpawnItemIndex],
                         UITheme.Header
@@ -4500,8 +4917,8 @@ namespace ContentWarning
             GUILayout.BeginHorizontal(GUILayout.Height(32f));
 
             GUILayout.BeginVertical();
-            GUILayout.Label("ESP", UITheme.Header, GUILayout.Height(18f));
-            GUILayout.Label("Targets and display controls", UITheme.Label, GUILayout.Height(14f));
+            GUILayout.Label(T("ESP"), UITheme.Header, GUILayout.Height(18f));
+            GUILayout.Label(T("Targets and display controls"), UITheme.Label, GUILayout.Height(14f));
             GUILayout.EndVertical();
 
             GUILayout.FlexibleSpace();
@@ -4634,7 +5051,7 @@ namespace ContentWarning
             DrawEspSection("TEXT", "Label size and fixed maximum ESP range.");
 
             GUILayout.BeginHorizontal(GUILayout.Height(27f));
-            GUILayout.Label("Text Size", UITheme.Label, GUILayout.Width(70f));
+            GUILayout.Label(T("Text Size"), UITheme.Label, GUILayout.Width(70f));
             int nextSize = Mathf.RoundToInt(
                 GUILayout.HorizontalSlider(espTextSize, 8f, 24f, GUILayout.ExpandWidth(true))
             );
@@ -4666,6 +5083,169 @@ namespace ContentWarning
             GUI.DragWindow();
         }
 
+
+        private void DrawVisualsTab()
+        {
+            GUILayout.Space(2f);
+            GUILayout.Label(T("CAMERA"), UITheme.Header, GUILayout.Height(22f));
+            GUILayout.Label(T("Camera controls for the local player."), UITheme.Label);
+            GUILayout.Space(8f);
+
+            bool nextFov = UITheme.DrawToggleButton(T("Custom FOV"), customFovEnabled, 30f);
+            if (nextFov != customFovEnabled)
+            {
+                customFovEnabled = nextFov;
+                if (!customFovEnabled) RestoreCameraFov();
+            }
+
+            if (customFovEnabled)
+            {
+                GUILayout.Space(4f);
+                GUILayout.BeginHorizontal(GUILayout.Height(28f));
+                GUILayout.Label("FOV", UITheme.Label, GUILayout.Width(70f));
+                float nextFovValue = Mathf.Round(GUILayout.HorizontalSlider(customFov, 60f, 130f, GUILayout.ExpandWidth(true)));
+                GUILayout.Label(nextFovValue.ToString("0") + "°", UITheme.Label, GUILayout.Width(42f));
+                customFov = nextFovValue;
+                GUILayout.EndHorizontal();
+            }
+
+            GUILayout.Space(4f);
+
+            bool nextShake = UITheme.DrawToggleButton(T("Camera Shake"), cameraShakeDisabled, 30f);
+            if (nextShake != cameraShakeDisabled)
+            {
+                cameraShakeDisabled = nextShake;
+                SetCameraShakeDisabled(cameraShakeDisabled);
+            }
+
+            GUILayout.Space(10f);
+            UITheme.Divider(1f);
+            GUILayout.Space(6f);
+            GUILayout.Label(T(cameraShakeDisabled ? "Camera shake disabled" : "Camera shake enabled"), UITheme.Label);
+        }
+
+        private Camera GetVisualCamera()
+        {
+            if (cachedVisualCamera != null)
+                return cachedVisualCamera;
+
+            try
+            {
+                cachedVisualCamera = Camera.main;
+            }
+            catch { }
+
+            if (cachedVisualCamera != null)
+                return cachedVisualCamera;
+
+            try
+            {
+                if (Player.localPlayer != null)
+                {
+                    cachedVisualCamera = Player.localPlayer.GetComponentInChildren<Camera>(true);
+                    if (cachedVisualCamera != null)
+                        return cachedVisualCamera;
+                }
+            }
+            catch { }
+
+            try
+            {
+                Camera[] cameras = UnityEngine.Object.FindObjectsOfType<Camera>(true);
+                if (cameras != null)
+                {
+                    for (int i = 0; i < cameras.Length; i++)
+                    {
+                        Camera cam = cameras[i];
+                        if (cam != null && cam.CompareTag("MainCamera"))
+                            return cachedVisualCamera = cam;
+                    }
+
+                    for (int i = 0; i < cameras.Length; i++)
+                    {
+                        if (cameras[i] != null)
+                            return cachedVisualCamera = cameras[i];
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        private void ApplyCustomFov()
+        {
+            if (!customFovEnabled) return;
+            Camera cam = GetVisualCamera();
+            if (cam != null)
+                cam.fieldOfView = Mathf.Clamp(customFov, 60f, 130f);
+        }
+
+        private void RestoreCameraFov()
+        {
+            Camera cam = GetVisualCamera();
+            if (cam == null) return;
+
+            try
+            {
+                Type settingsType = Type.GetType("CameraSettings, Assembly-CSharp");
+                if (settingsType != null)
+                {
+                    FieldInfo fovField = settingsType.GetField(
+                        "m_cameraFov",
+                        BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+                    if (fovField != null)
+                    {
+                        object owner = fovField.IsStatic ? null : UnityEngine.Object.FindObjectOfType(settingsType);
+                        if (owner != null || fovField.IsStatic)
+                        {
+                            object value = fovField.GetValue(owner);
+                            if (value is float)
+                            {
+                                cam.fieldOfView = (float)value;
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            cam.fieldOfView = 70f;
+        }
+
+        private void SetCameraShakeDisabled(bool disabled)
+        {
+            if (disabled)
+            {
+                cameraShakeStates.Clear();
+                try
+                {
+                    Type[] shakeTypes = { Type.GetType("PerlinShake, Assembly-CSharp"), Type.GetType("GF_SpringShake, Assembly-CSharp") };
+                    foreach (Type shakeType in shakeTypes)
+                    {
+                        if (shakeType == null) continue;
+                        foreach (UnityEngine.Object obj in Resources.FindObjectsOfTypeAll(shakeType))
+                        {
+                            MonoBehaviour behaviour = obj as MonoBehaviour;
+                            if (behaviour == null || behaviour.gameObject == null || !behaviour.gameObject.scene.IsValid()) continue;
+                            if (!cameraShakeStates.ContainsKey(behaviour)) cameraShakeStates.Add(behaviour, behaviour.enabled);
+                            behaviour.enabled = false;
+                        }
+                    }
+                }
+                catch (Exception ex) { logger.LogWarning("Camera Shake disable failed: " + ex.Message); }
+            }
+            else
+            {
+                foreach (KeyValuePair<MonoBehaviour, bool> pair in cameraShakeStates.ToArray())
+                {
+                    try { if (pair.Key != null) pair.Key.enabled = pair.Value; } catch { }
+                }
+                cameraShakeStates.Clear();
+            }
+        }
 
         private void SyncESPSettings()
         {
@@ -4808,7 +5388,7 @@ namespace ContentWarning
             GUILayout.BeginHorizontal(GUILayout.Height(34f));
 
             GUILayout.BeginVertical();
-            GUILayout.Label("GAME CONTROL", UITheme.Header, GUILayout.Height(19f));
+            GUILayout.Label(T("GAME CONTROL"), UITheme.Header, GUILayout.Height(19f));
             GUILayout.Label(
                 "Monster behaviour, aggression and emergency controls.",
                 gameHintStyle,
@@ -4854,7 +5434,7 @@ namespace ContentWarning
             // Текст самого переключателя остаётся чистым — без ON/OFF.
             // ============================================================
 
-            UITheme.SectionLabel("MONSTER CONTROL");
+            UITheme.SectionLabel(T("MONSTER CONTROL"));
             GUILayout.Space(2f);
 
             GUILayout.BeginHorizontal();
@@ -4895,7 +5475,7 @@ namespace ContentWarning
             // AGGRESSION CONTROL
             // ============================================================
 
-            UITheme.SectionLabel("AGGRESSION CONTROL");
+            UITheme.SectionLabel(T("AGGRESSION CONTROL"));
             GUILayout.Space(2f);
 
             GUILayout.BeginHorizontal();
@@ -4965,7 +5545,7 @@ namespace ContentWarning
             // QUICK ACTIONS
             // ============================================================
 
-            UITheme.SectionLabel("QUICK ACTIONS");
+            UITheme.SectionLabel(T("QUICK ACTIONS"));
             GUILayout.Space(2f);
 
             GUILayout.BeginHorizontal();
@@ -5169,7 +5749,7 @@ namespace ContentWarning
 
             GUILayout.BeginVertical();
 
-            GUILayout.Label("PLAYERS", UITheme.Header);
+            GUILayout.Label(T("PLAYERS"), UITheme.Header);
 
             GUILayout.Label(
                 $"{playerCount} player{(playerCount == 1 ? "" : "s")} in lobby",
@@ -5186,7 +5766,7 @@ namespace ContentWarning
                     GUILayout.Width(150f)
                 );
 
-                UITheme.SectionLabel("SELECTED");
+                UITheme.SectionLabel(T("SELECTED"));
 
                 GUILayout.Label(
                     VisorController.GetPlayerName(selectedPlayer),
@@ -5214,7 +5794,7 @@ namespace ContentWarning
                 GUILayout.Width(245f)
             );
 
-            UITheme.SectionLabel("LOBBY");
+            UITheme.SectionLabel(T("LOBBY"));
 
             GUILayout.Space(3f);
 
@@ -5313,7 +5893,7 @@ namespace ContentWarning
 
             GUILayout.BeginHorizontal();
 
-            UITheme.SectionLabel("ONLINE");
+            UITheme.SectionLabel(T("ONLINE"));
 
             GUILayout.FlexibleSpace();
 
@@ -5415,26 +5995,26 @@ namespace ContentWarning
             GUILayout.Space(6);
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("Heal", 25f)) HealPlayer(player);
-            if (UITheme.DrawButton("Damage", 25f)) DamagePlayer(player, 5f);
-            if (UITheme.DrawButton("Kill", 25f)) KillPlayer(player);
-            if (UITheme.DrawButton("Revive", 25f)) RevivePlayer(player);
+            if (UITheme.DrawButton(T("Heal"), 25f)) HealPlayer(player);
+            if (UITheme.DrawButton(T("Damage"), 25f)) DamagePlayer(player, 5f);
+            if (UITheme.DrawButton(T("Kill"), 25f)) KillPlayer(player);
+            if (UITheme.DrawButton(T("Revive"), 25f)) RevivePlayer(player);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("To Me", 25f)) TeleportToMe(player);
-            if (UITheme.DrawButton("To Him", 25f)) TeleportToHim(player);
-            if (UITheme.DrawButton("To Dome", 25f)) TeleportSelfToDome();
-            if (UITheme.DrawButton("Shock", 25f)) ShockPlayer(player);
+            if (UITheme.DrawButton(T("To Me"), 25f)) TeleportToMe(player);
+            if (UITheme.DrawButton(T("To Him"), 25f)) TeleportToHim(player);
+            if (UITheme.DrawButton(T("To Dome"), 25f)) TeleportSelfToDome();
+            if (UITheme.DrawButton(T("Shock"), 25f)) ShockPlayer(player);
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("Steam Profile", 25f))
+            if (UITheme.DrawButton(T("Steam Profile"), 25f))
             {
                 CopySteamProfileToClipboard(player);
             }
-            if (UITheme.DrawButton("Open Steam", 25f))
+            if (UITheme.DrawButton(T("Open Steam"), 25f))
             {
                 string url = GetPlayerSteamProfileUrl(player);
                 if (!string.IsNullOrEmpty(url))
@@ -5462,7 +6042,7 @@ namespace ContentWarning
             UITheme.Divider(6f);
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("Set Nickname", 25f))
+            if (UITheme.DrawButton(T("Set Nickname"), 25f))
             {
                 showNameInput = !showNameInput;
                 if (showNameInput)
@@ -5473,7 +6053,7 @@ namespace ContentWarning
             }
             if (isNameSpoofed)
             {
-                if (UITheme.DrawButton("Reset Name", 25f))
+                if (UITheme.DrawButton(T("Reset Name"), 25f))
                 {
                     NameSpoofer.ResetPlayerName(player);
                     nameInputText = VisorController.GetPlayerName(player);
@@ -5491,7 +6071,7 @@ namespace ContentWarning
 
                 GUILayout.BeginHorizontal();
                 nameInputText = GUILayout.TextField(nameInputText, GUILayout.Height(28), GUILayout.Width(180));
-                if (UITheme.DrawButton("Apply", 28f))
+                if (UITheme.DrawButton(T("Apply"), 28f))
                 {
                     if (!string.IsNullOrEmpty(nameInputText))
                     {
@@ -5503,7 +6083,7 @@ namespace ContentWarning
                 }
                 GUILayout.EndHorizontal();
 
-                if (UITheme.DrawButton("Close", 22f))
+                if (UITheme.DrawButton(T("Close"), 22f))
                 {
                     showNameInput = false;
                 }
@@ -5517,19 +6097,19 @@ namespace ContentWarning
         // ============================================================
         private void DrawBulkActionsFooter()
         {
-            UITheme.SectionLabel("ALL PLAYERS");
+            UITheme.SectionLabel(T("ALL PLAYERS"));
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("Heal All", 28f)) HealAllPlayers();
-            if (UITheme.DrawButton("Kill All", 28f)) KillAllPlayers();
-            if (UITheme.DrawButton("Revive All", 28f)) ReviveAllPlayers();
-            if (UITheme.DrawButton("To Dome All", 28f)) TeleportAllToDome();
-            if (UITheme.DrawButton("Sleep All", 28f)) ForceAllSleep();
+            if (UITheme.DrawButton(T("Heal All"), 28f)) HealAllPlayers();
+            if (UITheme.DrawButton(T("Kill All"), 28f)) KillAllPlayers();
+            if (UITheme.DrawButton(T("Revive All"), 28f)) ReviveAllPlayers();
+            if (UITheme.DrawButton(T("To Dome All"), 28f)) TeleportAllToDome();
+            if (UITheme.DrawButton(T("Sleep All"), 28f)) ForceAllSleep();
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("Add MC All (2000)", 28f)) SendMetaCoinsToAll(2000);
-            if (UITheme.DrawButton("Set All Names", 28f))
+            if (UITheme.DrawButton(T("Add MC All (2000)"), 28f)) SendMetaCoinsToAll(2000);
+            if (UITheme.DrawButton(T("Set All Names"), 28f))
             {
                 showNameInputAll = !showNameInputAll;
                 if (showNameInputAll)
@@ -5538,7 +6118,7 @@ namespace ContentWarning
                     logger.LogInfo("Opened name input for ALL players");
                 }
             }
-            if (UITheme.DrawButton("Reset All Names", 28f))
+            if (UITheme.DrawButton(T("Reset All Names"), 28f))
             {
                 NameSpoofer.ResetAllNames();
                 logger.LogInfo("Reset ALL names");
@@ -5548,11 +6128,11 @@ namespace ContentWarning
             if (showNameInputAll)
             {
                 GUILayout.BeginVertical("box");
-                GUILayout.Label("Set nickname for ALL players:", UITheme.Label);
+                GUILayout.Label(T("Set nickname for ALL players:"), UITheme.Label);
 
                 GUILayout.BeginHorizontal();
                 nameInputAllText = GUILayout.TextField(nameInputAllText, GUILayout.Height(28), GUILayout.Width(180));
-                if (UITheme.DrawButton("Apply All", 28f))
+                if (UITheme.DrawButton(T("Apply All"), 28f))
                 {
                     if (!string.IsNullOrEmpty(nameInputAllText))
                     {
@@ -5563,7 +6143,7 @@ namespace ContentWarning
                 }
                 GUILayout.EndHorizontal();
 
-                if (UITheme.DrawButton("Close", 22f))
+                if (UITheme.DrawButton(T("Close"), 22f))
                 {
                     showNameInputAll = false;
                 }
@@ -6384,12 +6964,12 @@ namespace ContentWarning
 
             // Кнопки внизу
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("Copy", 25f))
+            if (UITheme.DrawButton(T("Copy"), 25f))
             {
                 GUIUtility.systemCopyBuffer = currentFullPlayerInfo;
                 Notification.Info("Info", "Copied!", NotificationDuration.sh);
             }
-            if (UITheme.DrawButton("Close", 25f))
+            if (UITheme.DrawButton(T("Close"), 25f))
             {
                 showFullPlayerInfo = false;
             }
@@ -6796,7 +7376,7 @@ namespace ContentWarning
             {
                 BeginRoomCard("PLAYERS", "No players are currently available.");
                 DrawRoomMuted("The player list will appear here when the room is populated.");
-                if (UITheme.DrawButton("Refresh Players", 28f))
+                if (UITheme.DrawButton(T("Refresh Players"), 28f))
                 {
                     allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
                         .Where(p => p != null && !p.ai)
@@ -6820,7 +7400,7 @@ namespace ContentWarning
             DrawRoomStat("Dead", dead.ToString(), 85f);
             GUILayout.FlexibleSpace();
 
-            if (UITheme.DrawButton("Refresh", 27f))
+            if (UITheme.DrawButton(T("Refresh"), 27f))
             {
                 allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
                     .Where(p => p != null && !p.ai)
@@ -7008,18 +7588,18 @@ namespace ContentWarning
             GUILayout.BeginHorizontal();
             GUILayout.BeginVertical(GUILayout.Width(120f));
             GUILayout.Label("QUICK ADD", roomTinyStyle);
-            if (UITheme.DrawButton("+1,000", 27f)) AddMoneyToPlayer(1000);
-            if (UITheme.DrawButton("+5,000", 27f)) AddMoneyToPlayer(5000);
-            if (UITheme.DrawButton("+100,000", 27f)) AddMoneyToPlayer(100000);
+            if (UITheme.DrawButton(T("+1,000"), 27f)) AddMoneyToPlayer(1000);
+            if (UITheme.DrawButton(T("+5,000"), 27f)) AddMoneyToPlayer(5000);
+            if (UITheme.DrawButton(T("+100,000"), 27f)) AddMoneyToPlayer(100000);
             GUILayout.EndVertical();
 
             GUILayout.Space(8f);
 
             GUILayout.BeginVertical(GUILayout.Width(120f));
             GUILayout.Label("QUICK REMOVE", roomTinyStyle);
-            if (UITheme.DrawButton("-1,000", 27f)) RemoveMoneyToPlayer(1000);
-            if (UITheme.DrawButton("-5,000", 27f)) RemoveMoneyToPlayer(5000);
-            if (UITheme.DrawButton("-100,000", 27f)) RemoveMoneyToPlayer(100000);
+            if (UITheme.DrawButton(T("-1,000"), 27f)) RemoveMoneyToPlayer(1000);
+            if (UITheme.DrawButton(T("-5,000"), 27f)) RemoveMoneyToPlayer(5000);
+            if (UITheme.DrawButton(T("-100,000"), 27f)) RemoveMoneyToPlayer(100000);
             GUILayout.EndVertical();
 
             GUILayout.FlexibleSpace();
@@ -7044,18 +7624,18 @@ namespace ContentWarning
 
             GUILayout.BeginVertical(GUILayout.Width(120f));
             GUILayout.Label("QUICK ADD", roomTinyStyle);
-            if (UITheme.DrawButton("+1,000", 27f)) AddMetaCoins(1000);
-            if (UITheme.DrawButton("+5,000", 27f)) AddMetaCoins(5000);
-            if (UITheme.DrawButton("+100,000", 27f)) AddMetaCoins(100000);
+            if (UITheme.DrawButton(T("+1,000"), 27f)) AddMetaCoins(1000);
+            if (UITheme.DrawButton(T("+5,000"), 27f)) AddMetaCoins(5000);
+            if (UITheme.DrawButton(T("+100,000"), 27f)) AddMetaCoins(100000);
             GUILayout.EndVertical();
 
             GUILayout.Space(8f);
 
             GUILayout.BeginVertical(GUILayout.Width(120f));
             GUILayout.Label("QUICK REMOVE", roomTinyStyle);
-            if (UITheme.DrawButton("-1,000", 27f)) RemoveMC(1000);
-            if (UITheme.DrawButton("-5,000", 27f)) RemoveMC(5000);
-            if (UITheme.DrawButton("-100,000", 27f)) RemoveMC(100000);
+            if (UITheme.DrawButton(T("-1,000"), 27f)) RemoveMC(1000);
+            if (UITheme.DrawButton(T("-5,000"), 27f)) RemoveMC(5000);
+            if (UITheme.DrawButton(T("-100,000"), 27f)) RemoveMC(100000);
             GUILayout.EndVertical();
 
             GUILayout.EndHorizontal();
@@ -7066,9 +7646,9 @@ namespace ContentWarning
                 "Persistent economy toggles."
             );
 
-            bool newPreventMoneyLoss = UITheme.DrawToggleButton("Prevent Money Loss", disableRemoveMoney, 30f);
-            if (newPreventMoneyLoss != disableRemoveMoney) 
-            { 
+            bool newPreventMoneyLoss = UITheme.DrawToggleButton(T("Prevent Money Loss"), disableRemoveMoney, 30f);
+            if (newPreventMoneyLoss != disableRemoveMoney)
+            {
                 disableRemoveMoney = newPreventMoneyLoss; logger.LogInfo($"Prevent Money Loss: {(disableRemoveMoney ? "ON" : "OFF")}");
                 SyncGameplayProtection();
             }
@@ -7092,12 +7672,12 @@ namespace ContentWarning
 
 
 
-             bool newFreeShop =
-                 UITheme.DrawToggleButton(
-                 "Free Shop",
-                 freeShopItems,
-                 30f
-                 );
+            bool newFreeShop =
+                UITheme.DrawToggleButton(
+                "Free Shop",
+                freeShopItems,
+                30f
+                );
 
             if (newFreeShop != freeShopItems)
             {
@@ -7152,13 +7732,13 @@ namespace ContentWarning
             GUI.enabled = isMaster;
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("Next Day", 28f))
+            if (UITheme.DrawButton(T("Next Day"), 28f))
                 DayController.ForceNextDay();
 
-            if (UITheme.DrawButton("+5 Days", 28f))
+            if (UITheme.DrawButton(T("+5 Days"), 28f))
                 DayController.ForceNextDay(5);
 
-            if (UITheme.DrawButton("+10 Days", 28f))
+            if (UITheme.DrawButton(T("+10 Days"), 28f))
                 DayController.ForceNextDay(10);
             GUILayout.EndHorizontal();
 
@@ -7170,35 +7750,35 @@ namespace ContentWarning
             GUI.enabled = isMaster;
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-10", 27f) && stats != null)
+            if (UITheme.DrawButton(T("-10"), 27f) && stats != null)
             {
                 int newDay = Mathf.Max(1, stats.CurrentDay - 10);
                 stats.SetCurrentDay(newDay);
                 Notification.Info("Day", $"Day {newDay}", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton("-1", 27f) && stats != null)
+            if (UITheme.DrawButton(T("-1"), 27f) && stats != null)
             {
                 int newDay = Mathf.Max(1, stats.CurrentDay - 1);
                 stats.SetCurrentDay(newDay);
                 Notification.Info("Day", $"Day {newDay}", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton("+1", 27f) && stats != null)
+            if (UITheme.DrawButton(T("+1"), 27f) && stats != null)
             {
                 int newDay = stats.CurrentDay + 1;
                 stats.SetCurrentDay(newDay);
                 Notification.Info("Day", $"Day {newDay}", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton("+10", 27f) && stats != null)
+            if (UITheme.DrawButton(T("+10"), 27f) && stats != null)
             {
                 int newDay = stats.CurrentDay + 10;
                 stats.SetCurrentDay(newDay);
                 Notification.Info("Day", $"Day {newDay}", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton("Reset Day 1", 27f) && stats != null)
+            if (UITheme.DrawButton(T("Reset Day 1"), 27f) && stats != null)
             {
                 stats.SetCurrentDay(1);
                 Notification.Info("Day", "Reset to Day 1", NotificationDuration.med);
@@ -7218,29 +7798,29 @@ namespace ContentWarning
             GUI.enabled = isMaster;
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-1 Day", 27f))
+            if (UITheme.DrawButton(T("-1 Day"), 27f))
                 DayController.DecreaseQuotaDays();
 
-            if (UITheme.DrawButton("+1 Day", 27f))
+            if (UITheme.DrawButton(T("+1 Day"), 27f))
                 DayController.IncreaseQuotaDays();
 
-            if (UITheme.DrawButton("+3 Days", 27f))
+            if (UITheme.DrawButton(T("+3 Days"), 27f))
                 DayController.AddQuotaDays(3);
 
-            if (UITheme.DrawButton("+7 Days", 27f))
+            if (UITheme.DrawButton(T("+7 Days"), 27f))
                 DayController.AddQuotaDays(7);
 
-            if (UITheme.DrawButton("Reset 3 Days", 27f))
+            if (UITheme.DrawButton(T("Reset 3 Days"), 27f))
                 DayController.ResetQuotaDays();
             GUILayout.EndHorizontal();
 
             GUI.enabled = true;
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("Show Status", 27f))
+            if (UITheme.DrawButton(T("Show Status"), 27f))
                 DayController.ShowQuotaStatus();
 
-            if (UITheme.DrawButton("Full Status", 27f))
+            if (UITheme.DrawButton(T("Full Status"), 27f))
                 DayController.ShowFullStatus();
             GUILayout.EndHorizontal();
 
@@ -7285,12 +7865,12 @@ namespace ContentWarning
 
             GUILayout.Space(6f);
 
-            if (UITheme.DrawButton("Morning", 25f))
+            if (UITheme.DrawButton(T("Morning"), 25f))
                 SetTimeOfDay("Morning");
 
             GUILayout.Space(4f);
 
-            if (UITheme.DrawButton("Evening", 25f))
+            if (UITheme.DrawButton(T("Evening"), 25f))
                 SetTimeOfDay("Evening");
 
             GUILayout.EndHorizontal();
@@ -7335,7 +7915,7 @@ namespace ContentWarning
             GUILayout.Space(8f);
 
             GUILayout.BeginVertical(GUILayout.Width(44f));
-            if (UITheme.DrawButton("−1", 25f))
+            if (UITheme.DrawButton(T("−1"), 25f))
             {
                 if (isMaster && stats != null)
                 {
@@ -7353,7 +7933,7 @@ namespace ContentWarning
             GUILayout.Space(4f);
 
             GUILayout.BeginVertical(GUILayout.Width(44f));
-            if (UITheme.DrawButton("+1", 25f))
+            if (UITheme.DrawButton(T("+1"), 25f))
             {
                 if (isMaster)
                     ForceNextDay();
@@ -7365,7 +7945,7 @@ namespace ContentWarning
             GUILayout.Space(4f);
 
             GUILayout.BeginVertical(GUILayout.Width(44f));
-            if (UITheme.DrawButton("+5", 25f))
+            if (UITheme.DrawButton(T("+5"), 25f))
             {
                 if (isMaster)
                     ForceNextDay(5);
@@ -7377,7 +7957,7 @@ namespace ContentWarning
             GUILayout.Space(4f);
 
             GUILayout.BeginVertical(GUILayout.Width(58f));
-            if (UITheme.DrawButton("Reset", 25f))
+            if (UITheme.DrawButton(T("Reset"), 25f))
             {
                 if (isMaster && stats != null)
                 {
@@ -7424,14 +8004,14 @@ namespace ContentWarning
 
             GUILayout.BeginHorizontal();
 
-            if (UITheme.DrawButton("Press Button", 28f))
+            if (UITheme.DrawButton(T("Press Button"), 28f))
             {
                 DivingBellController.PressButton();
                 if (!isMaster)
                     Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton("Teleport", 28f))
+            if (UITheme.DrawButton(T("Teleport"), 28f))
             {
                 TeleportSelfToDome();
                 if (!isMaster)
@@ -7440,23 +8020,23 @@ namespace ContentWarning
 
             if (DivingBellController.IsDoorOpen())
             {
-                if (UITheme.DrawButton("Close Door", 28f))
+                if (UITheme.DrawButton(T("Close Door"), 28f))
                     DivingBellController.CloseDoor();
             }
             else
             {
-                if (UITheme.DrawButton("Open Door", 28f))
+                if (UITheme.DrawButton(T("Open Door"), 28f))
                     DivingBellController.OpenDoor();
             }
 
             if (DivingBellController.IsDoorLocked())
             {
-                if (UITheme.DrawButton("Unlock", 28f))
+                if (UITheme.DrawButton(T("Unlock"), 28f))
                     DivingBellController.UnlockDoor();
             }
             else
             {
-                if (UITheme.DrawButton("Lock", 28f))
+                if (UITheme.DrawButton(T("Lock"), 28f))
                     DivingBellController.LockDoor();
             }
 
@@ -7480,7 +8060,7 @@ namespace ContentWarning
                 "Instantly complete the current quest objective."
             );
 
-            if (UITheme.DrawButton("Complete Quest", 30f))
+            if (UITheme.DrawButton(T("Complete Quest"), 30f))
             {
                 ViewsController.CompleteQuest();
             }
@@ -7501,19 +8081,19 @@ namespace ContentWarning
             GUILayout.Space(5f);
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-100", 27f) && stats != null)
+            if (UITheme.DrawButton(T("-100"), 27f) && stats != null)
                 SetQuotaValue(Mathf.Max(0, currentQuota - 100));
 
-            if (UITheme.DrawButton("+100", 27f) && stats != null)
+            if (UITheme.DrawButton(T("+100"), 27f) && stats != null)
                 SetQuotaValue(currentQuota + 100);
 
-            if (UITheme.DrawButton("+500", 27f) && stats != null)
+            if (UITheme.DrawButton(T("+500"), 27f) && stats != null)
                 SetQuotaValue(currentQuota + 500);
 
-            if (UITheme.DrawButton("+1000", 27f) && stats != null)
+            if (UITheme.DrawButton(T("+1000"), 27f) && stats != null)
                 SetQuotaValue(currentQuota + 1000);
 
-            if (UITheme.DrawButton("Reset", 27f) && stats != null)
+            if (UITheme.DrawButton(T("Reset"), 27f) && stats != null)
                 SetQuotaValue(0);
             GUILayout.EndHorizontal();
 
@@ -7525,19 +8105,19 @@ namespace ContentWarning
             );
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("-100", 27f) && stats != null)
+            if (UITheme.DrawButton(T("-100"), 27f) && stats != null)
                 SetTargetQuotaValue(Mathf.Max(0, targetQuota - 100));
 
-            if (UITheme.DrawButton("+100", 27f) && stats != null)
+            if (UITheme.DrawButton(T("+100"), 27f) && stats != null)
                 SetTargetQuotaValue(targetQuota + 100);
 
-            if (UITheme.DrawButton("+500", 27f) && stats != null)
+            if (UITheme.DrawButton(T("+500"), 27f) && stats != null)
                 SetTargetQuotaValue(targetQuota + 500);
 
-            if (UITheme.DrawButton("+1000", 27f) && stats != null)
+            if (UITheme.DrawButton(T("+1000"), 27f) && stats != null)
                 SetTargetQuotaValue(targetQuota + 1000);
 
-            if (UITheme.DrawButton("Recalculate", 27f) && stats != null)
+            if (UITheme.DrawButton(T("Recalculate"), 27f) && stats != null)
             {
                 stats.CalculateNewQuota(true);
                 ForceUpdateStats();
@@ -7585,7 +8165,7 @@ namespace ContentWarning
 
             if (PhotonNetwork.CurrentRoom != null && PhotonNetwork.CurrentRoom.IsOpen)
             {
-                if (UITheme.DrawButton("Lock Room", 28f))
+                if (UITheme.DrawButton(T("Lock Room"), 28f))
                 {
                     PhotonNetwork.CurrentRoom.IsOpen = false;
                     PhotonNetwork.CurrentRoom.IsVisible = false;
@@ -7594,7 +8174,7 @@ namespace ContentWarning
             }
             else
             {
-                if (UITheme.DrawButton("Unlock Room", 28f))
+                if (UITheme.DrawButton(T("Unlock Room"), 28f))
                 {
                     PhotonNetwork.CurrentRoom.IsOpen = true;
                     PhotonNetwork.CurrentRoom.IsVisible = true;
@@ -7604,12 +8184,12 @@ namespace ContentWarning
 
             if (PhotonNetwork.CurrentRoom != null && PhotonNetwork.CurrentRoom.IsVisible)
             {
-                if (UITheme.DrawButton("Hide Room", 28f))
+                if (UITheme.DrawButton(T("Hide Room"), 28f))
                     PhotonNetwork.CurrentRoom.IsVisible = false;
             }
             else
             {
-                if (UITheme.DrawButton("Show Room", 28f))
+                if (UITheme.DrawButton(T("Show Room"), 28f))
                 {
                     if (PhotonNetwork.CurrentRoom != null)
                         PhotonNetwork.CurrentRoom.IsVisible = true;
@@ -7629,19 +8209,19 @@ namespace ContentWarning
             GUI.enabled = IsMaster;
 
             GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton("1 Player", 28f) && room != null)
+            if (UITheme.DrawButton(T("1 Player"), 28f) && room != null)
             {
                 room.MaxPlayers = 1;
                 Notification.Info("Room", "Max players set to 1!", NotificationDuration.ssh);
             }
 
-            if (UITheme.DrawButton("4 Players", 28f) && room != null)
+            if (UITheme.DrawButton(T("4 Players"), 28f) && room != null)
                 room.MaxPlayers = 4;
 
-            if (UITheme.DrawButton("10 Players", 28f) && room != null)
+            if (UITheme.DrawButton(T("10 Players"), 28f) && room != null)
                 room.MaxPlayers = 10;
 
-            if (UITheme.DrawButton("20 Players", 28f) && room != null)
+            if (UITheme.DrawButton(T("20 Players"), 28f) && room != null)
             {
                 room.MaxPlayers = 20;
                 Notification.Info("Room", "Max players set to 20!", NotificationDuration.ssh);
@@ -7659,7 +8239,7 @@ namespace ContentWarning
 
             GUI.enabled = IsMaster;
 
-            if (UITheme.DrawButton("Generate New Room Name", 29f) && room != null)
+            if (UITheme.DrawButton(T("Generate New Room Name"), 29f) && room != null)
             {
                 string newName = "CRASHED_" + UnityEngine.Random.Range(0, 99999).ToString();
                 LobbyController.ChangeRoomName(newName);
@@ -7680,7 +8260,6 @@ namespace ContentWarning
             ShowGameMenu = false;
             ShowAggroMenu = false;
             ShowRaycastMenu = false;
-            ShowCrashMenu = false;
             // закрываем через хук (он должен сбросить и свой флаг, и IsOpen окна)
             try { ServerBrowserHook.CloseInModMenu(); } catch { }
 
@@ -10103,9 +10682,9 @@ namespace ContentWarning
 
             SyncGameplayProtection();
             // ============================================================
-            //  ГОРЯЧАЯ КЛАВИША INSERT — открыть/закрыть единое меню
+            //  ГОРЯЧАЯ КЛАВИША МЕНЮ — открыть/закрыть единое меню
             // ============================================================
-            if (Input.GetKeyDown(KeyCode.Insert))
+            if (!waitingForMenuKey && Input.GetKeyDown(menuToggleKey))
             {
                 MenuOpen = !MenuOpen;
 
@@ -10207,6 +10786,11 @@ namespace ContentWarning
             //  SYNC ESP SETTINGS — перенос тумблеров в статический ESPRenderer
             // ============================================================
             SyncESPSettings();
+
+            // ============================================================
+            //  VISUALS — local camera controls
+            // ============================================================
+            if (customFovEnabled) ApplyCustomFov();
 
             // ============================================================
             //  GODMODE — фризим HP у игроков с включённым godmode
