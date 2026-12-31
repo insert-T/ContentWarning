@@ -931,8 +931,8 @@ namespace ContentWarning
         }
 
         public static void SectionLabel(
-            string text,
-            Color? accentColor = null)
+string text,
+Color? accentColor = null)
         {
             EnsureInitialized();
 
@@ -942,35 +942,33 @@ namespace ContentWarning
                 return;
             }
 
-            Color accent =
-                accentColor ?? Accent;
+            Color accent = accentColor ?? Accent;
 
-            float fade =
-                BeginEntrance();
+            float fade = BeginEntrance();
 
             GUILayout.Space(4f);
 
-            GUILayout.BeginHorizontal();
+            GUILayout.BeginHorizontal(
+                GUILayout.Height(16f)
+            );
 
-            // “онкий маркер
-            Rect markerRect =
-                GUILayoutUtility.GetRect(
-                    3f,
-                    16f,
-                    GUILayout.Width(3f),
-                    GUILayout.Height(16f)
-                );
+            // ============================================================
+            // ACCENT MARKER
+            // ============================================================
 
-            if (Event.current.type ==
-                EventType.Repaint)
+            Rect markerRect = GUILayoutUtility.GetRect(
+                3f,
+                16f,
+                GUILayout.Width(3f),
+                GUILayout.Height(16f)
+            );
+
+            if (Event.current.type == EventType.Repaint)
             {
                 Color marker = accent;
-
-                marker.a =
-                    0.95f * fade;
+                marker.a = 0.95f * fade;
 
                 Color prev = GUI.color;
-
                 GUI.color = marker;
 
                 GUI.DrawTexture(
@@ -985,52 +983,62 @@ namespace ContentWarning
 
             GUILayout.Space(7f);
 
-            // “екст строго по центру маркера
-            Rect textRect =
-                GUILayoutUtility.GetRect(
-                    new GUIContent(
-                        text.ToUpperInvariant()
-                    ),
-                    sectionStyle,
-                    GUILayout.Height(16f)
-                );
+            // ============================================================
+            // TITLE
+            // ============================================================
 
-            GUIStyle centeredStyle =
-                new GUIStyle(
-                    sectionStyle
-                )
-                {
-                    alignment =
-                        TextAnchor.MiddleLeft,
+            string title = text.ToUpperInvariant();
 
-                    padding =
-                        new RectOffset(
-                            0,
-                            0,
-                            0,
-                            0
-                        ),
+            GUIStyle centeredStyle = new GUIStyle(sectionStyle)
+            {
+                alignment = TextAnchor.MiddleLeft,
 
-                    margin =
-                        new RectOffset(
-                            0,
-                            0,
-                            0,
-                            0
-                        )
-                };
+                padding = new RectOffset(
+                    0,
+                    0,
+                    0,
+                    0
+                ),
 
-            centeredStyle.normal.textColor =
-                new Color(
-                    accent.r,
-                    accent.g,
-                    accent.b,
-                    fade
-                );
+                margin = new RectOffset(
+                    0,
+                    0,
+                    0,
+                    0
+                ),
+
+                contentOffset = Vector2.zero,
+
+                clipping = TextClipping.Clip
+            };
+
+            centeredStyle.normal.textColor = new Color(
+                accent.r,
+                accent.g,
+                accent.b,
+                fade
+            );
+
+            // ѕолучаем ширину текста, но Y полностью берем
+            // от markerRect Ч поэтому они наход€тс€ строго
+            // на одной горизонтальной линии.
+            Vector2 textSize = centeredStyle.CalcSize(
+                new GUIContent(title)
+            );
+
+            Rect textRect = GUILayoutUtility.GetRect(
+                textSize.x,
+                16f,
+                GUILayout.Width(textSize.x),
+                GUILayout.Height(16f)
+            );
+
+            textRect.y = markerRect.y;
+            textRect.height = markerRect.height;
 
             GUI.Label(
                 textRect,
-                text.ToUpperInvariant(),
+                title,
                 centeredStyle
             );
 
@@ -1042,23 +1050,22 @@ namespace ContentWarning
 
             GUILayout.Space(3f);
 
-            Rect line =
-                GUILayoutUtility.GetRect(
-                    1f,
-                    1f,
-                    GUILayout.ExpandWidth(true)
-                );
+            // ============================================================
+            // DIVIDER
+            // ============================================================
 
-            if (Event.current.type ==
-                EventType.Repaint)
+            Rect line = GUILayoutUtility.GetRect(
+                1f,
+                1f,
+                GUILayout.ExpandWidth(true)
+            );
+
+            if (Event.current.type == EventType.Repaint)
             {
                 Color c = accent;
-
-                c.a =
-                    0.22f * fade;
+                c.a = 0.22f * fade;
 
                 Color prev = GUI.color;
-
                 GUI.color = c;
 
                 GUI.DrawTexture(

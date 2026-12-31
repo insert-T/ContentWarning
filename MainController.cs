@@ -6,6 +6,7 @@ using DefaultNamespace;
 using ExitGames.Client.Photon;
 using HarmonyLib;
 using Insightware;
+using Insightware.Design;
 using Photon.Pun;
 using Photon.Realtime;
 using System;
@@ -15,6 +16,7 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using UnityEngine;
+
 
 namespace ContentWarning
 {
@@ -46,8 +48,24 @@ namespace ContentWarning
         private Rect sceneInfoRect = new Rect(10, 10, 260, 200);
 
 
-        public bool MenuOpen;
-        public Rect MenuRect = new Rect(300, 120, 900, 620);
+        // Main window is rendered by IWMenu (Insightware.Design)
+        private IWMenu iwMenu;
+
+        public bool MenuOpen
+        {
+            get { return iwMenu != null && iwMenu.IsOpen; }
+            set
+            {
+                if (iwMenu == null) return;
+                if (value) iwMenu.Show(); else iwMenu.Hide();
+            }
+        }
+
+        public Rect MenuRect
+        {
+            get { return iwMenu != null ? iwMenu.WindowRect : new Rect(300, 120, 900, 620); }
+            set { if (iwMenu != null) iwMenu.WindowRect = value; }
+        }
 
         // ============================================================
         // MENU SETTINGS
@@ -55,6 +73,11 @@ namespace ContentWarning
         private float menuOpacity = 0.96f;
         private KeyCode menuToggleKey = KeyCode.Insert;
         private bool waitingForMenuKey = false;
+
+        // ============================================================
+        // LICENSE AUTHORIZATION
+        // ============================================================
+        private AutentifGIT licenseAuth;
 
         private bool watermarkEnabled = true;
         private bool watermarkShowBadge = true;
@@ -76,8 +99,8 @@ namespace ContentWarning
 
         private readonly Dictionary<MonoBehaviour, bool> cameraShakeStates = new Dictionary<MonoBehaviour, bool>();
 
-        private int activeTab = 0;
-        private Vector2 mainScrollPos = Vector2.zero;
+        // Tab ids returned by IWMenu.AddTab (index = TAB_* constant)
+        private readonly int[] iwTabIds = new int[10];
         // Индексы вкладок (для читаемости кода в switch)
         private const int TAB_SELF = 0;
         private const int TAB_PLAYERS = 1;
@@ -108,38 +131,8 @@ namespace ContentWarning
         private static readonly Color SidebarAccentSoft = new Color(0.18f, 0.32f, 0.58f, 0.16f);
         private static readonly Color SidebarLine = new Color(0.18f, 0.25f, 0.38f, 0.42f);
 
-        private struct MainSidebarCategory
-        {
-            public string Name;
-            public int Icon;
-            public int[] Tabs;
 
-            public MainSidebarCategory(string name, int icon, params int[] tabs)
-            {
-                Name = name;
-                Icon = icon;
-                Tabs = tabs;
-            }
-        }
 
-        private MainSidebarCategory[] mainSidebarCategories;
-
-        private void EnsureMainSidebarCategories()
-        {
-            if (mainSidebarCategories != null)
-                return;
-
-            // Все существующие 9 вкладок сохранены и распределены по категориям.
-            mainSidebarCategories = new MainSidebarCategory[]
-            {
-                new MainSidebarCategory("SELF",     0, TAB_SELF),
-                new MainSidebarCategory("LOBBY",    1, TAB_PLAYERS, TAB_ROOM, TAB_BROWSER),
-                new MainSidebarCategory("VISUALS",  2, TAB_ESP, TAB_VISUALS),
-                new MainSidebarCategory("WORLD",    3, TAB_SPAWN, TAB_GAME),
-                new MainSidebarCategory("TOOLS",    4, TAB_RAYCAST),
-                new MainSidebarCategory("MISC",     5, TAB_SETTINGS)
-            };
-        }
 
         private Texture2D CreateMainSidebarTexture(Color color)
         {
@@ -163,247 +156,10 @@ namespace ContentWarning
                 mainSidebarLineTexture = CreateMainSidebarTexture(SidebarLine);
         }
 
-        private bool MainSidebarContainsTab(MainSidebarCategory category, int tab)
-        {
-            if (category.Tabs == null)
-                return false;
 
-            for (int i = 0; i < category.Tabs.Length; i++)
-            {
-                if (category.Tabs[i] == tab)
-                    return true;
-            }
 
-            return false;
-        }
 
-        private void DrawMainSidebarIcon(Rect rect, int icon, Color color)
-        {
-            Color previous = GUI.color;
-            GUI.color = color;
 
-            float x = rect.x;
-            float y = rect.y;
-            float w = rect.width;
-            float h = rect.height;
-            float t = 1.25f;
-
-            // Иконки нарисованы примитивами Unity GUI — никаких emoji/цветных glyph.
-            switch (icon)
-            {
-                case 0: // Self — человек/профиль
-                    GUI.DrawTexture(new Rect(x + w * 0.34f, y + 2f, w * 0.32f, h * 0.30f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w * 0.20f, y + h * 0.54f, w * 0.60f, t), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w * 0.27f, y + h * 0.64f, w * 0.46f, t), Texture2D.whiteTexture);
-                    break;
-
-                case 1: // Lobby — несколько игроков
-                    GUI.DrawTexture(new Rect(x + w * 0.22f, y + 3f, w * 0.22f, h * 0.22f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w * 0.56f, y + 3f, w * 0.22f, h * 0.22f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w * 0.12f, y + h * 0.58f, w * 0.34f, t), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w * 0.54f, y + h * 0.58f, w * 0.34f, t), Texture2D.whiteTexture);
-                    break;
-
-                case 2: // Visuals — рамка/прицел
-                    GUI.DrawTexture(new Rect(x + 3f, y + 3f, w - 6f, t), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + 3f, y + h - 4f, w - 6f, t), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + 3f, y + 3f, t, h - 6f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w - 4f, y + 3f, t, h - 6f), Texture2D.whiteTexture);
-                    break;
-
-                case 3: // World — куб
-                    GUI.DrawTexture(new Rect(x + 4f, y + 4f, w - 8f, t), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + 4f, y + h - 5f, w - 8f, t), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + 4f, y + 4f, t, h - 8f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w - 5f, y + 4f, t, h - 8f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w * 0.30f, y + h * 0.48f, w * 0.40f, t), Texture2D.whiteTexture);
-                    break;
-
-                case 4: // Tools — крест инструментов
-                    GUI.DrawTexture(new Rect(x + w * 0.47f, y + 3f, t, h - 6f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + 3f, y + h * 0.47f, w - 6f, t), Texture2D.whiteTexture);
-                    break;
-
-                default: // Misc — три точки
-                    GUI.DrawTexture(new Rect(x + 3f, y + h * 0.47f, 3f, 3f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w * 0.47f, y + h * 0.47f, 3f, 3f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(x + w - 6f, y + h * 0.47f, 3f, 3f), Texture2D.whiteTexture);
-                    break;
-            }
-
-            GUI.color = previous;
-        }
-
-        private bool DrawMainSidebarCategory(MainSidebarCategory category, bool expanded)
-        {
-            EnsureMainSidebarTextures();
-
-            GUILayout.Space(4f);
-
-            Rect headerRect = GUILayoutUtility.GetRect(1f, 34f, GUILayout.ExpandWidth(true));
-            bool headerHover = headerRect.Contains(Event.current.mousePosition);
-
-            if (expanded)
-            {
-                GUI.DrawTexture(headerRect, mainSidebarActiveTexture);
-                GUI.DrawTexture(new Rect(headerRect.x, headerRect.y + 5f, 2f, headerRect.height - 10f), mainSidebarActiveTexture);
-            }
-            else if (headerHover)
-            {
-                GUI.DrawTexture(headerRect, mainSidebarBgTexture);
-            }
-
-            Color iconColor = expanded ? SidebarAccent : UITheme.TextMuted;
-            Color textColor = expanded ? UITheme.TextHeader : UITheme.TextMuted;
-
-            DrawMainSidebarIcon(
-                new Rect(headerRect.x + 9f, headerRect.y + 8f, 17f, 17f),
-                category.Icon,
-                iconColor
-            );
-
-            var categoryStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleLeft,
-                fontSize = 10,
-                fontStyle = expanded ? FontStyle.Bold : FontStyle.Normal,
-                padding = new RectOffset(0, 0, 0, 0),
-                margin = new RectOffset(0, 0, 0, 0)
-            };
-            categoryStyle.normal.textColor = textColor;
-
-            GUI.Label(
-                new Rect(headerRect.x + 34f, headerRect.y, headerRect.width - 42f, headerRect.height),
-                category.Name,
-                categoryStyle
-            );
-
-            if (Event.current.type == EventType.MouseUp && headerHover)
-            {
-                Event.current.Use();
-                if (category.Tabs != null && category.Tabs.Length > 0)
-                {
-                    int selected = category.Tabs[0];
-                    if (!MainSidebarContainsTab(category, activeTab))
-                    {
-                        activeTab = selected;
-                        mainScrollPos = Vector2.zero;
-                    }
-                }
-                return true;
-            }
-
-            return false;
-        }
-
-        private bool DrawMainSidebarTab(int tabIndex, string label)
-        {
-            Rect rowRect = GUILayoutUtility.GetRect(1f, 29f, GUILayout.ExpandWidth(true));
-            bool selected = activeTab == tabIndex;
-            bool hover = rowRect.Contains(Event.current.mousePosition);
-
-            if (selected)
-            {
-                GUI.DrawTexture(
-                    new Rect(rowRect.x + 8f, rowRect.y + 3f, 2f, rowRect.height - 6f),
-                    mainSidebarActiveTexture
-                );
-                GUI.DrawTexture(
-                    new Rect(rowRect.x + 10f, rowRect.y, rowRect.width - 10f, rowRect.height),
-                    mainSidebarActiveTexture
-                );
-            }
-            else if (hover)
-            {
-                GUI.DrawTexture(
-                    new Rect(rowRect.x + 10f, rowRect.y, rowRect.width - 10f, rowRect.height),
-                    mainSidebarBgTexture
-                );
-            }
-
-            var tabStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleLeft,
-                fontSize = 11,
-                fontStyle = selected ? FontStyle.Bold : FontStyle.Normal,
-                padding = new RectOffset(0, 0, 0, 0),
-                margin = new RectOffset(0, 0, 0, 0)
-            };
-            tabStyle.normal.textColor = selected ? UITheme.TextHeader : UITheme.TextMuted;
-
-            GUI.Label(
-                new Rect(rowRect.x + 27f, rowRect.y, rowRect.width - 35f, rowRect.height),
-                label,
-                tabStyle
-            );
-
-            if (Event.current.type == EventType.MouseUp && hover)
-            {
-                Event.current.Use();
-                if (activeTab != tabIndex)
-                {
-                    activeTab = tabIndex;
-                    mainScrollPos = Vector2.zero;
-                }
-                return true;
-            }
-
-            return false;
-        }
-
-        private void DrawMainSidebar()
-        {
-            EnsureMainSidebarCategories();
-            EnsureMainSidebarTextures();
-
-            GUILayout.BeginVertical(GUILayout.Width(190f));
-            GUILayout.Space(3f);
-
-            for (int c = 0; c < mainSidebarCategories.Length; c++)
-            {
-                MainSidebarCategory category = mainSidebarCategories[c];
-                bool expanded = MainSidebarContainsTab(category, activeTab);
-
-                DrawMainSidebarCategory(category, expanded);
-
-                if (expanded && category.Tabs != null)
-                {
-                    for (int t = 0; t < category.Tabs.Length; t++)
-                    {
-                        int tab = category.Tabs[t];
-                        DrawMainSidebarTab(tab, T(mainTabNames[tab]));
-                    }
-                }
-
-                // Разделитель именно МЕЖДУ категориями, а не между каждым пунктом.
-                if (c < mainSidebarCategories.Length - 1)
-                {
-                    GUILayout.Space(5f);
-                    Rect dividerRect = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true));
-                    GUI.DrawTexture(
-                        new Rect(dividerRect.x + 8f, dividerRect.y, dividerRect.width - 16f, 1f),
-                        mainSidebarLineTexture
-                    );
-                    GUILayout.Space(3f);
-                }
-            }
-
-            GUILayout.FlexibleSpace();
-
-            GUILayout.Space(5f);
-            var versionStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = 10,
-                fontStyle = FontStyle.Normal,
-                padding = new RectOffset(0, 0, 0, 0),
-                margin = new RectOffset(0, 0, 0, 0)
-            };
-            versionStyle.normal.textColor = UITheme.TextMuted;
-            GUILayout.Label("DLC v2.0.3", versionStyle, GUILayout.Height(24f));
-
-            GUILayout.EndVertical();
-        }
 
 
         private bool savedEspState;
@@ -586,33 +342,6 @@ namespace ContentWarning
             }
         }
 
-        private void DrawMainMenuIcon()
-        {
-            EnsureMainMenuIcon();
-
-            Color oldColor = GUI.color;
-            GUI.color = Color.white;
-
-            // Крупнее и вплотную к верхнему левому углу окна.
-            const float size = 30f;
-            const float x = 0f;
-            const float y = 0f;
-
-            GUI.DrawTexture(
-                new Rect(x, y, size, size),
-                mainMenuIconTexture,
-                ScaleMode.StretchToFill,
-                true
-            );
-
-            GUI.Label(
-                new Rect(x, y, size, size),
-                "IW",
-                mainMenuIconStyle
-            );
-
-            GUI.color = oldColor;
-        }
 
         private GUIStyle brandIWStyle;
         private GUIStyle brandNameStyle;
@@ -1202,7 +931,8 @@ namespace ContentWarning
 
         private void OnGUI()
         {
-            UITheme.EnsureInitialized();
+            InsightUi.EnsureInitialized();
+            InsightUi.BeginFrame();
 
             // =========================================================
             // SCENE INFO
@@ -1293,7 +1023,7 @@ namespace ContentWarning
                     BootWindowRect,
                     BootWindow,
                     "",
-                    UITheme.Window()
+                    InsightUi.Window()
                 );
             }
 
@@ -1308,7 +1038,7 @@ namespace ContentWarning
                     ConnectingWindowRect,
                     ConnectingWindow,
                     "Подключение к лобби",
-                    UITheme.Window()
+                    InsightUi.Window()
                 );
             }
 
@@ -1316,20 +1046,11 @@ namespace ContentWarning
             // MAIN MENU
             // =========================================================
 
-            if (MenuOpen)
+            if (iwMenu != null)
             {
-                Color previousGuiColor = GUI.color;
-                GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp(menuOpacity, 0.25f, 1f));
-
-                MenuRect = GUILayout.Window(
-                    1,
-                    MenuRect,
-                    MainWindow,
-                    "",
-                    UITheme.Window()
-                );
-
-                GUI.color = previousGuiColor;
+                RefreshIwTabTitles();
+                IWUi.MenuOpacity = Mathf.Clamp(menuOpacity, 0.25f, 1f);
+                iwMenu.OnGUI();
             }
 
             // =========================================================
@@ -1364,7 +1085,7 @@ namespace ContentWarning
                     AggroMenuRect,
                     AggroWindow,
                     "Aggression Target",
-                    UITheme.Window()
+                    InsightUi.Window()
                 );
             }
 
@@ -1379,7 +1100,7 @@ namespace ContentWarning
                     fullPlayerInfoRect,
                     FullPlayerInfoWindow,
                     currentFullPlayerName,
-                    UITheme.Window()
+                    InsightUi.Window()
                 );
             }
 
@@ -1393,7 +1114,7 @@ namespace ContentWarning
 
         private void BootWindow(int windowID)
         {
-            UITheme.EnsureInitialized();
+            InsightUi.EnsureInitialized();
 
             // ============================================================
             // ANIMATION
@@ -1473,7 +1194,7 @@ namespace ContentWarning
                 t
             );
 
-            GUILayout.BeginVertical();
+            InsightUi.BeginVertical();
 
             GUILayout.Space(5f + offsetY);
 
@@ -1554,7 +1275,7 @@ namespace ContentWarning
 
                 GUILayout.Space(3f);
 
-                GUILayout.EndVertical();
+                InsightUi.EndVertical();
 
                 GUI.matrix = oldMatrix;
                 GUI.color = oldColor;
@@ -1707,7 +1428,7 @@ namespace ContentWarning
                 );
             }
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             // ============================================================
             // RESTORE GUI STATE
@@ -1725,9 +1446,9 @@ namespace ContentWarning
         }
         private void ConnectingWindow(int windowID)
         {
-            UITheme.EnsureInitialized();
+            InsightUi.EnsureInitialized();
 
-            GUILayout.BeginVertical();
+            InsightUi.BeginVertical();
 
             GUILayout.Space(4);
 
@@ -1745,7 +1466,7 @@ namespace ContentWarning
                 fontSize = 14,
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = UITheme.TextHeader }
+                normal = { textColor = InsightUi.TextHeader }
             };
             GUILayout.Label(connectingStatus, statusStyle, GUILayout.Height(24));
 
@@ -1762,7 +1483,7 @@ namespace ContentWarning
             {
                 fontSize = 11,
                 alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = UITheme.TextMuted }
+                normal = { textColor = InsightUi.TextMuted }
             };
             GUILayout.Label($"{(connectingProgress * 100f):F0}%", percentStyle, GUILayout.Height(16));
 
@@ -1774,7 +1495,7 @@ namespace ContentWarning
                     fontSize = 10,
                     alignment = TextAnchor.MiddleCenter,
                     wordWrap = true,
-                    normal = { textColor = UITheme.TextMuted }
+                    normal = { textColor = InsightUi.TextMuted }
                 };
                 GUILayout.Label(connectingDetail, detailStyle, GUILayout.Height(28));
             }
@@ -1788,7 +1509,7 @@ namespace ContentWarning
             // Кнопка отмены
             if (connectingCanCancel)
             {
-                if (UITheme.DrawButton(T("Cancel"), 32f))
+                if (InsightUi.DrawButton(T("Cancel"), 32f))
                 {
                     CancelConnecting();
                 }
@@ -1796,11 +1517,11 @@ namespace ContentWarning
             else
             {
                 GUI.enabled = false;
-                UITheme.DrawButton(T("Cancel unavailable"), 32f);
+                InsightUi.DrawButton(T("Cancel unavailable"), 32f);
                 GUI.enabled = true;
             }
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             // Запрещаем таскать окно, чтобы пользователь случайно не сдвинул
             // GUI.DragWindow(); // — закомментировано намеренно
@@ -1820,17 +1541,17 @@ namespace ContentWarning
             {
                 Rect fillRect = new Rect(rect.x + 1f, rect.y + 1f, fillWidth - 2f, rect.height - 2f);
                 // Градиент от Accent к AccentGlow
-                GUI.color = UITheme.Accent;
+                GUI.color = InsightUi.Accent;
                 GUI.DrawTexture(fillRect, Texture2D.whiteTexture);
 
                 // Блик по верхнему краю — «объём»
                 Rect highlight = new Rect(fillRect.x, fillRect.y, fillRect.width, 1f);
-                GUI.color = UITheme.AccentGlow;
+                GUI.color = InsightUi.AccentGlow;
                 GUI.DrawTexture(highlight, Texture2D.whiteTexture);
             }
 
             // Рамка
-            GUI.color = UITheme.AccentDim;
+            GUI.color = InsightUi.AccentDim;
             DrawBorder(rect, 1f);
 
             GUI.color = oldColor;
@@ -2096,36 +1817,36 @@ namespace ContentWarning
 
         private void DrawSettingsTab()
         {
-            UITheme.SectionLabel(T("MENU LANGUAGE"));
+            InsightUi.SectionLabel(T("MENU LANGUAGE"));
             GUILayout.Space(2f);
 
-            GUILayout.Label(T("Interface language"), UITheme.Header, GUILayout.Height(22f));
-            GUILayout.Label(T("Translate menu titles, functions and descriptions."), UITheme.Label);
-            GUILayout.Label(T("Changes apply immediately."), UITheme.Label);
+            GUILayout.Label(T("Interface language"), InsightUi.Header, GUILayout.Height(22f));
+            GUILayout.Label(T("Translate menu titles, functions and descriptions."), InsightUi.Label);
+            GUILayout.Label(T("Changes apply immediately."), InsightUi.Label);
             GUILayout.Space(7f);
 
             bool englishSelected = currentLanguage == MenuLanguage.English;
             bool russiaSelected = currentLanguage == MenuLanguage.Russia;
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(englishSelected ? "✓  English" : "English", 34f))
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(englishSelected ? "✓  English" : "English", 34f))
                 SaveMenuLanguage(MenuLanguage.English);
             GUILayout.Space(6f);
-            if (UITheme.DrawButton(russiaSelected ? "✓  Russia" : "Russia", 34f))
+            if (InsightUi.DrawButton(russiaSelected ? "✓  Russia" : "Russia", 34f))
                 SaveMenuLanguage(MenuLanguage.Russia);
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(12f);
-            UITheme.Divider(8f);
+            InsightUi.Divider(8f);
 
             // ============================================================
             // WATERMARK
             // ============================================================
-            UITheme.SectionLabel(T("WATERMARK"));
-            GUILayout.Label(T("Configure the Insightware watermark shown on screen."), UITheme.Label);
+            InsightUi.SectionLabel(T("WATERMARK"));
+            GUILayout.Label(T("Configure the Insightware watermark shown on screen."), InsightUi.Label);
             GUILayout.Space(4f);
 
-            bool newWatermarkEnabled = UITheme.DrawToggleButton(T("Watermark"), watermarkEnabled, 30f);
+            bool newWatermarkEnabled = InsightUi.DrawToggleButton(T("Watermark"), watermarkEnabled, 30f);
             if (newWatermarkEnabled != watermarkEnabled)
             {
                 watermarkEnabled = newWatermarkEnabled;
@@ -2136,21 +1857,21 @@ namespace ContentWarning
 
             if (watermarkEnabled)
             {
-                bool newWatermarkShowBadge = UITheme.DrawToggleButton(T("IW Badge"), watermarkShowBadge, 30f);
+                bool newWatermarkShowBadge = InsightUi.DrawToggleButton(T("IW Badge"), watermarkShowBadge, 30f);
                 if (newWatermarkShowBadge != watermarkShowBadge)
                 {
                     watermarkShowBadge = newWatermarkShowBadge;
                     SaveMenuVisualSettings();
                 }
 
-                bool newWatermarkShowName = UITheme.DrawToggleButton(T("Insightware Name"), watermarkShowName, 30f);
+                bool newWatermarkShowName = InsightUi.DrawToggleButton(T("Insightware Name"), watermarkShowName, 30f);
                 if (newWatermarkShowName != watermarkShowName)
                 {
                     watermarkShowName = newWatermarkShowName;
                     SaveMenuVisualSettings();
                 }
 
-                bool newWatermarkShowGame = UITheme.DrawToggleButton(T("Content Warning"), watermarkShowGame, 30f);
+                bool newWatermarkShowGame = InsightUi.DrawToggleButton(T("Content Warning"), watermarkShowGame, 30f);
                 if (newWatermarkShowGame != watermarkShowGame)
                 {
                     watermarkShowGame = newWatermarkShowGame;
@@ -2159,89 +1880,89 @@ namespace ContentWarning
 
                 GUILayout.Space(3f);
 
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(T("Opacity"), UITheme.Label, GUILayout.Width(105f));
+                InsightUi.BeginHorizontal();
+                GUILayout.Label(T("Opacity"), InsightUi.Label, GUILayout.Width(105f));
                 float oldWatermarkOpacity = watermarkOpacity;
                 watermarkOpacity = GUILayout.HorizontalSlider(watermarkOpacity, 0.10f, 1.00f, GUILayout.ExpandWidth(true));
-                GUILayout.Label(FormatSliderValue(watermarkOpacity), UITheme.Label, GUILayout.Width(42f));
-                GUILayout.EndHorizontal();
+                GUILayout.Label(FormatSliderValue(watermarkOpacity), InsightUi.Label, GUILayout.Width(42f));
+                InsightUi.EndHorizontal();
                 if (!Mathf.Approximately(oldWatermarkOpacity, watermarkOpacity))
                     SaveMenuVisualSettings();
 
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(T("Scale"), UITheme.Label, GUILayout.Width(105f));
+                InsightUi.BeginHorizontal();
+                GUILayout.Label(T("Scale"), InsightUi.Label, GUILayout.Width(105f));
                 float oldWatermarkScale = watermarkScale;
                 watermarkScale = GUILayout.HorizontalSlider(watermarkScale, 0.70f, 1.50f, GUILayout.ExpandWidth(true));
-                GUILayout.Label(watermarkScale.ToString("0.00") + "x", UITheme.Label, GUILayout.Width(42f));
-                GUILayout.EndHorizontal();
+                GUILayout.Label(watermarkScale.ToString("0.00") + "x", InsightUi.Label, GUILayout.Width(42f));
+                InsightUi.EndHorizontal();
                 if (!Mathf.Approximately(oldWatermarkScale, watermarkScale))
                     SaveMenuVisualSettings();
 
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(T("Position X"), UITheme.Label, GUILayout.Width(105f));
+                InsightUi.BeginHorizontal();
+                GUILayout.Label(T("Position X"), InsightUi.Label, GUILayout.Width(105f));
                 float oldWatermarkX = watermarkX;
                 watermarkX = GUILayout.HorizontalSlider(watermarkX, 0f, Mathf.Max(100f, Screen.width - 190f), GUILayout.ExpandWidth(true));
-                GUILayout.Label(Mathf.RoundToInt(watermarkX).ToString(), UITheme.Label, GUILayout.Width(42f));
-                GUILayout.EndHorizontal();
+                GUILayout.Label(Mathf.RoundToInt(watermarkX).ToString(), InsightUi.Label, GUILayout.Width(42f));
+                InsightUi.EndHorizontal();
                 if (!Mathf.Approximately(oldWatermarkX, watermarkX))
                     SaveMenuVisualSettings();
 
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(T("Position Y"), UITheme.Label, GUILayout.Width(105f));
+                InsightUi.BeginHorizontal();
+                GUILayout.Label(T("Position Y"), InsightUi.Label, GUILayout.Width(105f));
                 float oldWatermarkY = watermarkY;
                 watermarkY = GUILayout.HorizontalSlider(watermarkY, 0f, Mathf.Max(100f, Screen.height - 30f), GUILayout.ExpandWidth(true));
-                GUILayout.Label(Mathf.RoundToInt(watermarkY).ToString(), UITheme.Label, GUILayout.Width(42f));
-                GUILayout.EndHorizontal();
+                GUILayout.Label(Mathf.RoundToInt(watermarkY).ToString(), InsightUi.Label, GUILayout.Width(42f));
+                InsightUi.EndHorizontal();
                 if (!Mathf.Approximately(oldWatermarkY, watermarkY))
                     SaveMenuVisualSettings();
             }
 
             GUILayout.Space(10f);
-            UITheme.Divider(8f);
+            InsightUi.Divider(8f);
 
             // ============================================================
             // MENU OPACITY
             // ============================================================
-            UITheme.SectionLabel(T("MENU OPACITY"));
-            GUILayout.Label(T("Controls the transparency of the main menu."), UITheme.Label);
+            InsightUi.SectionLabel(T("MENU OPACITY"));
+            GUILayout.Label(T("Controls the transparency of the main menu."), InsightUi.Label);
             GUILayout.Space(3f);
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(T("Opacity"), UITheme.Label, GUILayout.Width(105f));
+            InsightUi.BeginHorizontal();
+            GUILayout.Label(T("Opacity"), InsightUi.Label, GUILayout.Width(105f));
             float oldMenuOpacity = menuOpacity;
             menuOpacity = GUILayout.HorizontalSlider(menuOpacity, 0.25f, 1.00f, GUILayout.ExpandWidth(true));
-            GUILayout.Label(FormatSliderValue(menuOpacity), UITheme.Label, GUILayout.Width(42f));
-            GUILayout.EndHorizontal();
+            GUILayout.Label(FormatSliderValue(menuOpacity), InsightUi.Label, GUILayout.Width(42f));
+            InsightUi.EndHorizontal();
             if (!Mathf.Approximately(oldMenuOpacity, menuOpacity))
                 SaveMenuVisualSettings();
 
             GUILayout.Space(10f);
-            UITheme.Divider(8f);
+            InsightUi.Divider(8f);
 
             // ============================================================
             // MENU KEYBIND
             // ============================================================
-            UITheme.SectionLabel(T("MENU KEYBIND"));
-            GUILayout.Label(T("Choose the keyboard key used to open and close the menu."), UITheme.Label);
+            InsightUi.SectionLabel(T("MENU KEYBIND"));
+            GUILayout.Label(T("Choose the keyboard key used to open and close the menu."), InsightUi.Label);
             GUILayout.Space(4f);
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(T("Open / Close"), UITheme.Label, GUILayout.Width(105f));
+            InsightUi.BeginHorizontal();
+            GUILayout.Label(T("Open / Close"), InsightUi.Label, GUILayout.Width(105f));
 
             string keyButtonText = waitingForMenuKey
                 ? T("Press a key...")
                 : menuToggleKey.ToString();
 
-            if (UITheme.DrawButton(keyButtonText, 30f))
+            if (InsightUi.DrawButton(keyButtonText, 30f))
             {
                 waitingForMenuKey = true;
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             if (waitingForMenuKey)
             {
-                GUILayout.Label(T("Press any keyboard key to assign it. Escape cancels."), UITheme.Label);
+                GUILayout.Label(T("Press any keyboard key to assign it. Escape cancels."), InsightUi.Label);
 
                 Event evt = Event.current;
                 if (evt != null && evt.type == EventType.KeyDown)
@@ -2262,543 +1983,20 @@ namespace ContentWarning
             }
 
             GUILayout.Space(10f);
-            UITheme.Divider(8f);
+            InsightUi.Divider(8f);
 
             // ============================================================
             // RESET
             // ============================================================
-            UITheme.SectionLabel(T("CONFIGURATION"));
-            GUILayout.Label(T("Restore watermark, opacity and keybind settings to default."), UITheme.Label);
+            InsightUi.SectionLabel(T("CONFIGURATION"));
+            GUILayout.Label(T("Restore watermark, opacity and keybind settings to default."), InsightUi.Label);
             GUILayout.Space(4f);
 
-            if (UITheme.DrawButton(T("Reset Interface Settings"), 32f))
+            if (InsightUi.DrawButton(T("Reset Interface Settings"), 32f))
                 ResetMenuVisualSettings();
         }
 
 
-        private void MainWindow(int windowID)
-        {
-            // Иконка продукта в левом верхнем углу окна.
-            DrawMainMenuIcon();
-            GUIStyle mainMenuBrandStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleLeft,
-                fontSize = 12,
-                fontStyle = FontStyle.Bold,
-                padding = new RectOffset(0, 0, 0, 0),
-                margin = new RectOffset(0, 0, 0, 0)
-            };
-
-            mainMenuBrandStyle.normal.textColor = new Color(
-                0.78f,
-                0.84f,
-                0.98f,
-                0.96f
-            );
-
-            GUI.Label(
-                new Rect(36f, 0f, 100f, 30f),
-                "Insightware",
-                mainMenuBrandStyle
-            );
-
-            // ============================================================
-            // WINDOW
-            // ============================================================
-
-            MenuRect.width = 900f;
-            MenuRect.height = 620f;
-
-            GUILayout.BeginHorizontal();
-
-            // ============================================================
-            // SIDEBAR
-            // ============================================================
-
-            const float sidebarWidth = 180f;
-            const float contentLeft = 10f;
-            const float iconSize = 14f;
-
-            GUILayout.BeginVertical(
-                GUILayout.Width(sidebarWidth),
-                GUILayout.ExpandHeight(true)
-            );
-
-            GUILayout.Space(5f);
-
-            // ============================================================
-            // CATEGORY STYLE
-            // ============================================================
-
-            GUIStyle categoryStyle = new GUIStyle(UITheme.Label)
-            {
-                fontSize = 9,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleLeft,
-                padding = new RectOffset(0, 0, 0, 0),
-                margin = new RectOffset(0, 0, 0, 0)
-            };
-
-            categoryStyle.normal.textColor = UITheme.TextMuted;
-
-            // ============================================================
-            // CATEGORY ICON
-            // ============================================================
-
-            System.Action<Rect, int, bool> DrawCategoryIcon = (rect, type, active) =>
-            {
-                Color oldColor = GUI.color;
-
-                GUI.color = active
-                    ? UITheme.Accent
-                    : new Color(0.48f, 0.52f, 0.62f, 0.90f);
-
-                float x = rect.x;
-                float y = rect.y;
-                float w = rect.width;
-                float h = rect.height;
-
-                float cx = x + w * 0.5f;
-                float cy = y + h * 0.5f;
-
-                // --------------------------------------------------------
-                // SELF — человек
-                // --------------------------------------------------------
-
-                if (type == 0)
-                {
-                    GUI.DrawTexture(
-                        new Rect(cx - 2.5f, y + 1f, 5f, 5f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 5f, y + 7f, 10f, 5f),
-                        Texture2D.whiteTexture
-                    );
-                }
-
-                // --------------------------------------------------------
-                // LOBBY — три точки / группа
-                // --------------------------------------------------------
-
-                else if (type == 1)
-                {
-                    GUI.DrawTexture(
-                        new Rect(cx - 6f, cy - 2f, 4f, 4f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 2f, cy - 4f, 5f, 5f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx + 3f, cy - 2f, 4f, 4f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 6f, cy + 3f, 12f, 2f),
-                        Texture2D.whiteTexture
-                    );
-                }
-
-                // --------------------------------------------------------
-                // VISUALS — глаз
-                // --------------------------------------------------------
-
-                else if (type == 2)
-                {
-                    // Внешняя форма глаза
-                    GUI.DrawTexture(
-                        new Rect(
-                            cx - 6f,
-                            cy - 1f,
-                            12f,
-                            2f
-                        ),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(
-                            cx - 3f,
-                            cy - 4f,
-                            6f,
-                            2f
-                        ),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(
-                            cx - 3f,
-                            cy + 2f,
-                            6f,
-                            2f
-                        ),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(
-                            cx - 1.5f,
-                            cy - 1.5f,
-                            3f,
-                            3f
-                        ),
-                        Texture2D.whiteTexture
-                    );
-                }
-
-                // --------------------------------------------------------
-                // WORLD — куб
-                // --------------------------------------------------------
-
-                else if (type == 3)
-                {
-                    GUI.DrawTexture(
-                        new Rect(cx - 5f, cy - 5f, 10f, 2f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 5f, cy + 3f, 10f, 2f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 5f, cy - 5f, 2f, 10f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx + 3f, cy - 5f, 2f, 10f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 2f, cy - 2f, 4f, 4f),
-                        Texture2D.whiteTexture
-                    );
-                }
-
-                // --------------------------------------------------------
-                // TOOLS — крест / инструмент
-                // --------------------------------------------------------
-
-                else if (type == 4)
-                {
-                    GUI.DrawTexture(
-                        new Rect(cx - 1.5f, cy - 6f, 3f, 12f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 6f, cy - 1.5f, 12f, 3f),
-                        Texture2D.whiteTexture
-                    );
-                }
-
-                // --------------------------------------------------------
-                // MISC — шестерня/сетка
-                // --------------------------------------------------------
-
-                else if (type == 5)
-                {
-                    GUI.DrawTexture(
-                        new Rect(cx - 5f, cy - 5f, 10f, 10f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 2f, cy - 2f, 4f, 4f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 1f, cy - 7f, 2f, 3f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 1f, cy + 4f, 2f, 3f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx - 7f, cy - 1f, 3f, 2f),
-                        Texture2D.whiteTexture
-                    );
-
-                    GUI.DrawTexture(
-                        new Rect(cx + 4f, cy - 1f, 3f, 2f),
-                        Texture2D.whiteTexture
-                    );
-                }
-
-                GUI.color = oldColor;
-            };
-
-            // ============================================================
-            // CATEGORY HEADER
-            // ============================================================
-
-            System.Action<string, int> DrawCategory = (title, iconType) =>
-            {
-                GUILayout.Space(10f);
-
-                Rect headerRect = GUILayoutUtility.GetRect(
-                    1f,
-                    21f,
-                    GUILayout.ExpandWidth(true)
-                );
-
-                // Единая X-позиция иконки
-                Rect iconRect = new Rect(
-                    headerRect.x + contentLeft,
-                    headerRect.y + 3f,
-                    iconSize,
-                    iconSize
-                );
-
-                // Текст категории
-                GUI.Label(
-                    new Rect(
-                        headerRect.x + contentLeft + 22f,
-                        headerRect.y,
-                        headerRect.width - contentLeft - 22f,
-                        headerRect.height
-                    ),
-                    title.ToUpperInvariant(),
-                    categoryStyle
-                );
-
-                DrawCategoryIcon(
-                    iconRect,
-                    iconType,
-                    false
-                );
-
-                // Линия категории
-                Color old = GUI.color;
-
-                GUI.color = new Color(
-                    0.13f,
-                    0.19f,
-                    0.30f,
-                    0.55f
-                );
-
-                GUI.DrawTexture(
-                    new Rect(
-                        headerRect.x + contentLeft,
-                        headerRect.yMax - 1f,
-                        headerRect.width - contentLeft * 2f,
-                        1f
-                    ),
-                    Texture2D.whiteTexture
-                );
-
-                GUI.color = old;
-            };
-
-            // ============================================================
-            // TAB WRAPPER
-            // ============================================================
-
-            System.Action<int, string> DrawTab = (tab, title) =>
-            {
-                // Все кнопки начинаются строго с одной позиции.
-                GUILayout.BeginHorizontal();
-
-                GUILayout.Space(contentLeft);
-
-                if (UITheme.DrawSidebarTab(
-                    title,
-                    activeTab == tab,
-                    31f))
-                {
-                    if (activeTab != tab)
-                    {
-                        activeTab = tab;
-                        mainScrollPos = Vector2.zero;
-                    }
-                }
-
-                GUILayout.Space(contentLeft);
-
-                GUILayout.EndHorizontal();
-            };
-
-            // ============================================================
-            // SELF
-            // ============================================================
-
-            DrawCategory(T("Self"), 0);
-
-            DrawTab(TAB_SELF, T("Self"));
-
-            // ============================================================
-            // LOBBY
-            // ============================================================
-
-            DrawCategory(T("Lobby"), 1);
-
-            DrawTab(TAB_PLAYERS, T("Players"));
-            DrawTab(TAB_ROOM, T("Room"));
-            DrawTab(TAB_BROWSER, T("Browser"));
-
-            // ============================================================
-            // VISUALS
-            // ============================================================
-
-            DrawCategory(T("Visuals"), 2);
-
-            DrawTab(TAB_ESP, T("ESP"));
-            DrawTab(TAB_VISUALS, T("Camera"));
-
-            // ============================================================
-            // WORLD
-            // ============================================================
-
-            DrawCategory(T("World"), 3);
-
-            DrawTab(TAB_SPAWN, T("Spawn"));
-            DrawTab(TAB_GAME, T("Game"));
-
-            // ============================================================
-            // TOOLS
-            // ============================================================
-
-            DrawCategory(T("Tools"), 4);
-
-            DrawTab(TAB_RAYCAST, T("Raycast"));
-
-            // ============================================================
-            // MISC
-            // ============================================================
-
-            DrawCategory(T("Misc"), 5);
-
-            DrawTab(TAB_SETTINGS, T("Settings"));
-
-            // ============================================================
-            // BOTTOM
-            // ============================================================
-
-            GUILayout.FlexibleSpace();
-
-            GUILayout.Space(3f);
-
-            UITheme.Divider(1f);
-
-            GUILayout.Space(3f);
-
-            GUIStyle versionStyle = new GUIStyle(UITheme.Label)
-            {
-                fontSize = 9,
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Normal,
-                padding = new RectOffset(0, 0, 0, 0),
-                margin = new RectOffset(0, 0, 0, 0)
-            };
-
-            versionStyle.normal.textColor = UITheme.TextMuted;
-
-            GUILayout.Label(
-                "DLC v2.0.3",
-                versionStyle,
-                GUILayout.Height(20f)
-            );
-
-            GUILayout.Space(3f);
-
-            GUILayout.EndVertical();
-
-            // ============================================================
-            // SIDEBAR DIVIDER
-            // ============================================================
-
-            UITheme.Divider(1f);
-
-            // ============================================================
-            // CONTENT
-            // ============================================================
-
-            GUILayout.BeginVertical(
-                GUILayout.ExpandWidth(true),
-                GUILayout.ExpandHeight(true)
-            );
-
-            mainScrollPos = UITheme.BeginScrollView(
-                mainScrollPos,
-                GUILayout.ExpandWidth(true),
-                GUILayout.ExpandHeight(true)
-            );
-
-            switch (activeTab)
-            {
-                case TAB_SELF:
-                    DrawSelfTab();
-                    break;
-
-                case TAB_PLAYERS:
-                    DrawPlayersTab();
-                    break;
-
-                case TAB_ESP:
-                    DrawEspTab();
-                    break;
-
-                case TAB_VISUALS:
-                    DrawVisualsTab();
-                    break;
-
-                case TAB_SPAWN:
-                    DrawSpawnTab();
-                    break;
-
-                case TAB_ROOM:
-                    DrawRoomTa4b();
-                    break;
-
-                case TAB_GAME:
-                    DrawGameTab();
-                    break;
-
-                case TAB_RAYCAST:
-                    DrawRaycastTab();
-                    break;
-
-                case TAB_SETTINGS:
-                    DrawSettingsTab();
-                    break;
-
-                case TAB_BROWSER:
-                    DrawBrowserTab();
-                    break;
-            }
-
-            UITheme.EndScrollView();
-
-            GUILayout.EndVertical();
-
-            GUILayout.EndHorizontal();
-
-            // ============================================================
-            // DRAG
-            // ============================================================
-
-            GUI.DragWindow(new Rect(
-                0f,
-                0f,
-                MenuRect.width,
-                22f
-            ));
-        }
 
 
 
@@ -3206,9 +2404,74 @@ namespace ContentWarning
             }
         }
 
+        // ============================================================
+        //  INSIGHTWARE MENU (IWMenu) — окно, сайдбар, скролл и анимации
+        // ============================================================
+
+        private readonly List<KeyValuePair<IWTab, string>> iwTabTitleKeys = new List<KeyValuePair<IWTab, string>>();
+
+        private void AddIwTab(int tabConst, string category, string titleKey, string pageKey, Action body, bool fillHeight)
+        {
+            Func<float, float> height;
+            if (fillHeight)
+                height = w => iwMenu.WindowRect.height - IWLayout.ContentBottomInset;
+            else
+                height = w => InsightUi.PageHeight(pageKey, 560f);
+
+            IWTab tab = iwMenu.AddTab(category, T(titleKey), height,
+                r => InsightUi.DrawPage(pageKey, r, body, fillHeight));
+
+            iwTabIds[tabConst] = tab.Id;
+            iwTabTitleKeys.Add(new KeyValuePair<IWTab, string>(tab, titleKey));
+        }
+
+        private void BuildIwMenu()
+        {
+            if (iwMenu != null)
+                return;
+
+            iwMenu = new IWMenu
+            {
+                BrandSubtitle = "CONTENT WARNING",
+                FooterText = "INSIGHTWARE  \u2022  DLC v2.0.3",
+                ToggleKey = menuToggleKey,
+                HandleToggleKey = false,   // клавишей управляет Update (rebind + лицензия)
+                CanOpen = () => licenseAuth == null || licenseAuth.IsAuthorized
+            };
+
+            iwMenu.CategoryIcons["LOBBY"] = IWIconKind.Players;
+            iwMenu.CategoryIcons["VISUALS"] = IWIconKind.Visual;
+
+            AddIwTab(TAB_SELF, "SELF", "Self", "self", DrawSelfTab, false);
+            AddIwTab(TAB_PLAYERS, "LOBBY", "Players", "players", DrawPlayersTab, false);
+            AddIwTab(TAB_ROOM, "LOBBY", "Room", "room", DrawRoomTa4b, false);
+            AddIwTab(TAB_BROWSER, "LOBBY", "Browser", "browser", DrawBrowserTab, false);
+            AddIwTab(TAB_ESP, "VISUALS", "ESP", "esp", DrawEspTab, true);   // внутри ExpandHeight-скролл
+            AddIwTab(TAB_VISUALS, "VISUALS", "Camera", "camera", DrawVisualsTab, false);
+            AddIwTab(TAB_SPAWN, "WORLD", "Spawn", "spawn", DrawSpawnTab, false);
+            AddIwTab(TAB_GAME, "WORLD", "Game", "game", DrawGameTab, false);
+            AddIwTab(TAB_RAYCAST, "TOOLS", "Raycast", "raycast", DrawRaycastTab, false);
+            AddIwTab(TAB_SETTINGS, "MISC", "Settings", "settings", DrawSettingsTab, false);
+
+            iwMenu.SelectTab(iwTabIds[TAB_SELF]);
+        }
+
+        // Заголовки вкладок зависят от языка меню — обновляем при каждой отрисовке.
+        private void RefreshIwTabTitles()
+        {
+            for (int i = 0; i < iwTabTitleKeys.Count; i++)
+                iwTabTitleKeys[i].Key.Title = T(iwTabTitleKeys[i].Value);
+        }
+
         private void Start()
         {
             LoadMenuLanguage();
+            BuildIwMenu();
+
+            // License authorization is fully isolated in AutentifGIT.
+            // MainController only consumes its authorization state.
+            licenseAuth = AutentifGIT.Attach(gameObject);
+            licenseAuth.Initialize();
             LoadMenuVisualSettings();
             GameplayProtection.Install(); SyncGameplayProtection();
             ESPRenderer.SetMaxDistance(ESP_MAX_DISTANCE);
@@ -3534,7 +2797,7 @@ namespace ContentWarning
 
         private IEnumerator BootStep_UITheme()
         {
-            UITheme.EnsureInitialized();
+            InsightUi.EnsureInitialized();
             yield break;
         }
 
@@ -3685,6 +2948,14 @@ namespace ContentWarning
 
         private void OnDestroy()
         {
+            if (iwMenu != null)
+            {
+                iwMenu.Dispose();
+                iwMenu = null;
+            }
+            InsightUi.Release();
+            IWStyles.Release();
+
             // Отписываемся от Photon событий
             if (PhotonNetwork.NetworkingClient != null)
             {
@@ -3705,82 +2976,82 @@ namespace ContentWarning
 
         private void DrawCrashTab()
         {
-            UITheme.SectionLabel(T("WARNING!"));
+            InsightUi.SectionLabel(T("WARNING!"));
             GUI.color = Color.red;
-            GUILayout.Label(T("These actions will crash/destroy the lobby!"), UITheme.Label);
-            GUILayout.Label(T("Use responsibly!"), UITheme.Label);
+            GUILayout.Label(T("These actions will crash/destroy the lobby!"), InsightUi.Label);
+            GUILayout.Label(T("Use responsibly!"), InsightUi.Label);
             GUI.color = Color.white;
 
-            UITheme.Divider(10f);
+            InsightUi.Divider(10f);
 
-            UITheme.SectionLabel(T("Crash Methods"));
+            InsightUi.SectionLabel(T("Crash Methods"));
 
             // Метод 1: RPC Flood
             GUI.color = new Color(1f, 0.3f, 0.3f);
-            if (UITheme.DrawButton(T("RPC Flood (Host)"), 35f))
+            if (InsightUi.DrawButton(T("RPC Flood (Host)"), 35f))
             {
                 LobbyController.CrashLobbyRPCFlood();
             }
 
             // Метод 2: Instantiate Flood
             GUI.color = new Color(1f, 0.5f, 0f);
-            if (UITheme.DrawButton(T("Instantiate Flood (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Instantiate Flood (Host)"), 35f))
             {
                 LobbyController.CrashLobbyInstantiateFlood();
             }
 
             // Метод 3: Memory Leak
             GUI.color = new Color(1f, 0f, 0.5f);
-            if (UITheme.DrawButton(T("Memory Leak (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Memory Leak (Host)"), 35f))
             {
                 LobbyController.CrashLobbyMemoryLeak();
             }
 
             // Метод 4: Destroy Everything
             GUI.color = new Color(0.8f, 0.3f, 1f);
-            if (UITheme.DrawButton(T("Destroy Everything (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Destroy Everything (Host)"), 35f))
             {
                 LobbyController.DestroyEverything();
             }
 
             // Метод 5: Kick All
             GUI.color = new Color(1f, 0.8f, 0f);
-            if (UITheme.DrawButton(T("Kick All Players (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Kick All Players (Host)"), 35f))
             {
                 LobbyController.KickAllPlayers();
             }
 
             // Метод 6: Infinite Loop
             GUI.color = new Color(0.3f, 0.8f, 1f);
-            if (UITheme.DrawButton(T("Infinite Loop (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Infinite Loop (Host)"), 35f))
             {
                 LobbyController.CrashLobbyInfiniteLoop();
             }
 
             // Метод 7: Network Spam
             GUI.color = new Color(0.3f, 1f, 0.3f);
-            if (UITheme.DrawButton(T("Network Spam (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Network Spam (Host)"), 35f))
             {
                 LobbyController.CrashLobbyNetworkSpam();
             }
 
             // Метод 8: Overflow
             GUI.color = new Color(1f, 0.5f, 0.5f);
-            if (UITheme.DrawButton(T("Lobby Overflow (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Lobby Overflow (Host)"), 35f))
             {
                 LobbyController.CrashLobbyOverflow();
             }
 
             // Метод 9: Exception
             GUI.color = new Color(1f, 0f, 1f);
-            if (UITheme.DrawButton(T("Throw Exception (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Throw Exception (Host)"), 35f))
             {
                 LobbyController.CrashLobbyException();
             }
 
             // Метод 10: Destabilize
             GUI.color = new Color(0.5f, 0.5f, 1f);
-            if (UITheme.DrawButton(T("Destabilize Room (Host)"), 35f))
+            if (InsightUi.DrawButton(T("Destabilize Room (Host)"), 35f))
             {
                 LobbyController.DestabilizeRoom();
             }
@@ -3793,8 +3064,9 @@ namespace ContentWarning
 
         private void AggroWindow(int windowID)
         {
-            UITheme.SectionLabel(T("Select Target"));
-            GUILayout.Label(T("Monsters will aggro on:"), UITheme.Label);
+            InsightUi.BeginWindow("aggro");
+            InsightUi.SectionLabel(T("Select Target"));
+            GUILayout.Label(T("Monsters will aggro on:"), InsightUi.Label);
 
             if (Time.time - aggroUpdateTimer > 1f)
             {
@@ -3809,27 +3081,27 @@ namespace ContentWarning
                 string targetName = GetPlayerName(selectedAggroTarget);
                 bool isLocal = selectedAggroTarget == Player.localPlayer;
 
-                GUILayout.Label($"Target: {targetName}{(isLocal ? " (YOU)" : "")}", UITheme.Header);
+                GUILayout.Label($"Target: {targetName}{(isLocal ? " (YOU)" : "")}", InsightUi.Header);
 
-                GUILayout.BeginHorizontal();
-                if (UITheme.DrawButton(T("Clear Target"), 25f))
+                InsightUi.BeginHorizontal();
+                if (InsightUi.DrawButton(T("Clear Target"), 25f))
                 {
                     selectedAggroTarget = null;
                     aggroForceActive = false;
                     logger.LogInfo("Агрессия отключена");
                 }
-                GUILayout.EndHorizontal();
+                InsightUi.EndHorizontal();
             }
             else
             {
-                GUILayout.Label(T("No target selected"), UITheme.Label);
+                GUILayout.Label(T("No target selected"), InsightUi.Label);
             }
 
-            UITheme.Divider(5f);
+            InsightUi.Divider(5f);
 
-            UITheme.SectionLabel(T("Players"));
+            InsightUi.SectionLabel(T("Players"));
 
-            aggroScrollPos = UITheme.BeginScrollView(aggroScrollPos, GUILayout.Width(230), GUILayout.Height(150));
+            aggroScrollPos = InsightUi.BeginScrollView(aggroScrollPos, GUILayout.Width(230), GUILayout.Height(150));
 
             if (allPlayers != null && allPlayers.Length > 0)
             {
@@ -3843,9 +3115,9 @@ namespace ContentWarning
                     string playerName = GetPlayerName(player);
                     string status = isLocal ? "(YOU)" : "";
 
-                    GUI.backgroundColor = isSelected ? UITheme.Accent : Color.gray;
+                    GUI.backgroundColor = isSelected ? InsightUi.Accent : Color.gray;
 
-                    if (UITheme.DrawButton($"{playerName}{status}", 28f))
+                    if (InsightUi.DrawButton($"{playerName}{status}", 28f))
                     {
                         selectedAggroTarget = player;
                         aggroForceActive = true;
@@ -3859,22 +3131,24 @@ namespace ContentWarning
             }
             else
             {
-                GUILayout.Label(T("No players found"), UITheme.Label);
+                GUILayout.Label(T("No players found"), InsightUi.Label);
             }
 
-            UITheme.EndScrollView();
+            InsightUi.EndScrollView();
 
             GUILayout.Space(5);
 
             if (selectedAggroTarget != null)
             {
-                GUI.color = UITheme.Accent;
-                if (UITheme.DrawButton($"Aggro on {GetPlayerName(selectedAggroTarget)}", 35f))
+                GUI.color = InsightUi.Accent;
+                if (InsightUi.DrawButton($"Aggro on {GetPlayerName(selectedAggroTarget)}", 35f))
                 {
                     SetAllMonstersAggro(selectedAggroTarget);
                 }
                 GUI.color = Color.white;
             }
+
+            InsightUi.EndSection();
 
             GUI.DragWindow();
         }
@@ -4071,7 +3345,7 @@ namespace ContentWarning
 
             // Thin accent edge, matching the left navigation primitives.
             GUI.color = active
-                ? UITheme.Accent
+                ? InsightUi.Accent
                 : new Color(0.28f, 0.38f, 0.52f, 0.70f);
 
             GUI.DrawTexture(
@@ -4084,8 +3358,8 @@ namespace ContentWarning
 
             // Self-drawn gear: simple rectangular teeth, same primitive style as sidebar icons.
             GUI.color = active
-                ? UITheme.Accent
-                : UITheme.TextMuted;
+                ? InsightUi.Accent
+                : InsightUi.TextMuted;
 
             float toothW = Mathf.Max(2f, size * 0.10f);
             float toothH = Mathf.Max(3f, size * 0.20f);
@@ -4163,47 +3437,39 @@ namespace ContentWarning
             SelfMenuRect.width = 690f;
             SelfMenuRect.height = 545f;
 
-            GUILayout.Label(T("SELF"), UITheme.Header, GUILayout.Height(20f));
+            InsightUi.PageHeader(T("SELF"), "Local player controls and protection");
 
-            GUILayout.Label(
-                "Local player controls and protection",
-                UITheme.Label,
-                GUILayout.Height(18f)
-            );
-
-            UITheme.Divider(5f);
-
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             // =========================================================
             // LEFT COLUMN
             // =========================================================
 
-            GUILayout.BeginVertical(GUILayout.Width(325f));
+            InsightUi.BeginVertical(GUILayout.ExpandWidth(true));
 
-            UITheme.SectionLabel(T("SURVIVAL"));
+            InsightUi.SectionLabel(T("SURVIVAL"));
 
-            bool newInfHealth = UITheme.DrawToggleButton(T("Infinite Health"), infHealth, 30f);
+            bool newInfHealth = InsightUi.DrawToggleButton(T("Infinite Health"), infHealth, 30f);
             if (newInfHealth != infHealth)
             {
                 infHealth = newInfHealth;
                 logger.LogInfo($"Infinite Health: {(infHealth ? "ON" : "OFF")}");
             }
 
-            bool newInfStamina = UITheme.DrawToggleButton(T("Infinite Stamina"), infStamina, 30f);
+            bool newInfStamina = InsightUi.DrawToggleButton(T("Infinite Stamina"), infStamina, 30f);
             if (newInfStamina != infStamina)
             {
                 infStamina = newInfStamina;
                 logger.LogInfo($"Infinite Stamina: {(infStamina ? "ON" : "OFF")}");
             }
 
-            bool newInfOxy = UITheme.DrawToggleButton(T("Infinite Oxygen"), infOxy, 30f);
+            bool newInfOxy = InsightUi.DrawToggleButton(T("Infinite Oxygen"), infOxy, 30f);
             if (newInfOxy != infOxy)
             {
                 infOxy = newInfOxy;
                 logger.LogInfo($"Infinite Oxygen: {(infOxy ? "ON" : "OFF")}");
             }
-            bool newInfBattery = UITheme.DrawToggleButton(
+            bool newInfBattery = InsightUi.DrawToggleButton(
     "Infinite Battery",
     infBattery,
     30f
@@ -4214,7 +3480,7 @@ namespace ContentWarning
                 infBattery = newInfBattery;
                 logger.LogInfo($"Infinite Battery: {(infBattery ? "ON" : "OFF")}");
             }
-            bool newNoDeathPenalty = UITheme.DrawToggleButton(T("No Death Penalty"), noDeathPenalty, 30f);
+            bool newNoDeathPenalty = InsightUi.DrawToggleButton(T("No Death Penalty"), noDeathPenalty, 30f);
             if (newNoDeathPenalty != noDeathPenalty)
             {
                 noDeathPenalty = newNoDeathPenalty;
@@ -4228,11 +3494,11 @@ namespace ContentWarning
             // MOVEMENT
             // =========================================================
 
-            UITheme.SectionLabel(T("MOVEMENT"));
+            InsightUi.SectionLabel(T("MOVEMENT"));
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            bool newSpeedEnabled = UITheme.DrawToggleButton(T("Speed"), speedEnabled, 30f);
+            bool newSpeedEnabled = InsightUi.DrawToggleButton(T("Speed"), speedEnabled, 30f);
             if (newSpeedEnabled != speedEnabled)
             {
                 speedEnabled = newSpeedEnabled;
@@ -4246,14 +3512,14 @@ namespace ContentWarning
                 showSpeedSettings = !showSpeedSettings;
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             if (showSpeedSettings)
             {
-                GUILayout.BeginHorizontal();
+                InsightUi.BeginHorizontal();
                 GUILayout.Space(4f);
 
-                GUILayout.Label(T("Multiplier"), UITheme.Label, GUILayout.Width(70f));
+                GUILayout.Label(T("Multiplier"), InsightUi.Label, GUILayout.Width(70f));
 
                 speedMultiplier = GUILayout.HorizontalSlider(
                     speedMultiplier,
@@ -4263,15 +3529,15 @@ namespace ContentWarning
 
                 GUILayout.Label(
                     speedMultiplier.ToString("0.0") + "x",
-                    UITheme.Label,
+                    InsightUi.Label,
                     GUILayout.Width(40f)
                 );
 
-                GUILayout.EndHorizontal();
+                InsightUi.EndHorizontal();
                 GUILayout.Space(2f);
             }
 
-            bool newInfJump = UITheme.DrawToggleButton(T("Infinite Jump"), infJump, 30f);
+            bool newInfJump = InsightUi.DrawToggleButton(T("Infinite Jump"), infJump, 30f);
             if (newInfJump != infJump)
             {
                 infJump = newInfJump;
@@ -4282,9 +3548,9 @@ namespace ContentWarning
             // NOCLIP
             // =========================================================
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            bool newNoClipEnabled = UITheme.DrawToggleButton(
+            bool newNoClipEnabled = InsightUi.DrawToggleButton(
                 "NoClip",
                 noClipEnabled,
                 30f
@@ -4314,21 +3580,21 @@ namespace ContentWarning
                 showNoClipSpeedSettings = !showNoClipSpeedSettings;
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             // F2 остаётся как дополнительный способ активации.
             GUILayout.Label(
                 "F2 — ACTIVATE",
-                UITheme.Label,
+                InsightUi.Label,
                 GUILayout.Height(14f)
             );
 
             if (showNoClipSpeedSettings)
             {
-                GUILayout.BeginHorizontal();
+                InsightUi.BeginHorizontal();
                 GUILayout.Space(4f);
 
-                GUILayout.Label(T("Speed"), UITheme.Label, GUILayout.Width(70f));
+                GUILayout.Label(T("Speed"), InsightUi.Label, GUILayout.Width(70f));
 
                 noClipSpeed = GUILayout.HorizontalSlider(
                     noClipSpeed,
@@ -4340,16 +3606,16 @@ namespace ContentWarning
 
                 GUILayout.Label(
                     noClipSpeed.ToString("0.0") + "x",
-                    UITheme.Label,
+                    InsightUi.Label,
                     GUILayout.Width(40f)
                 );
 
                 NoClipController.Speed = noClipSpeed;
 
-                GUILayout.EndHorizontal();
+                InsightUi.EndHorizontal();
             }
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             // =========================================================
             // CENTER SEPARATOR
@@ -4378,11 +3644,11 @@ namespace ContentWarning
             // RIGHT COLUMN
             // =========================================================
 
-            GUILayout.BeginVertical(GUILayout.Width(325f));
+            InsightUi.BeginVertical(GUILayout.ExpandWidth(true));
 
-            UITheme.SectionLabel(T("PROTECTION"));
+            InsightUi.SectionLabel(T("PROTECTION"));
 
-            bool newAntiShock = UITheme.DrawToggleButton(T("Anti-Shock"), antiShock, 30f);
+            bool newAntiShock = InsightUi.DrawToggleButton(T("Anti-Shock"), antiShock, 30f);
             if (newAntiShock != antiShock)
             {
                 antiShock = newAntiShock;
@@ -4393,7 +3659,7 @@ namespace ContentWarning
                 logger.LogInfo($"Anti-Shock: {(antiShock ? "ON" : "OFF")}");
             }
 
-            bool newAntiRagdoll = UITheme.DrawToggleButton(T("Anti-Ragdoll"), antiRagdoll, 30f);
+            bool newAntiRagdoll = InsightUi.DrawToggleButton(T("Anti-Ragdoll"), antiRagdoll, 30f);
             if (newAntiRagdoll != antiRagdoll)
             {
                 antiRagdoll = newAntiRagdoll;
@@ -4404,27 +3670,27 @@ namespace ContentWarning
                 logger.LogInfo($"Anti-Ragdoll: {(antiRagdoll ? "ON" : "OFF")}");
             }
 
-            bool newNoKnockback = UITheme.DrawToggleButton(T("No Knockback"), noKnockback, 30f);
+            bool newNoKnockback = InsightUi.DrawToggleButton(T("No Knockback"), noKnockback, 30f);
             if (newNoKnockback != noKnockback) { noKnockback = newNoKnockback; logger.LogInfo($"No Knockback: {(noKnockback ? "ON" : "OFF")}"); SyncGameplayProtection(); }
 
             GUILayout.Space(8f);
 
-            UITheme.SectionLabel(T("TELEPORT"));
+            InsightUi.SectionLabel(T("TELEPORT"));
 
-            if (UITheme.DrawButton(T("Teleport To Dome"), 30f))
+            if (InsightUi.DrawButton(T("Teleport To Dome"), 30f))
                 TeleportSelfToDome();
 
             GUILayout.Space(8f);
 
-            UITheme.SectionLabel(T("LOCAL PLAYER"));
+            InsightUi.SectionLabel(T("LOCAL PLAYER"));
 
             Player localPlayer = Player.localPlayer;
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             GUILayout.Label(
                 "Status",
-                UITheme.Label,
+                InsightUi.Label,
                 GUILayout.Width(60f)
             );
 
@@ -4432,30 +3698,30 @@ namespace ContentWarning
 
             GUILayout.Label(
                 localPlayer != null ? "AVAILABLE" : "NOT AVAILABLE",
-                UITheme.Label,
+                InsightUi.Label,
                 GUILayout.Width(115f)
             );
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             if (localPlayer != null && localPlayer.data != null)
             {
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(T("Health"), UITheme.Label, GUILayout.Width(60f));
+                InsightUi.BeginHorizontal();
+                GUILayout.Label(T("Health"), InsightUi.Label, GUILayout.Width(60f));
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(localPlayer.data.health.ToString("0"), UITheme.Label, GUILayout.Width(50f));
-                GUILayout.EndHorizontal();
+                GUILayout.Label(localPlayer.data.health.ToString("0"), InsightUi.Label, GUILayout.Width(50f));
+                InsightUi.EndHorizontal();
 
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(T("Oxygen"), UITheme.Label, GUILayout.Width(60f));
+                InsightUi.BeginHorizontal();
+                GUILayout.Label(T("Oxygen"), InsightUi.Label, GUILayout.Width(60f));
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(localPlayer.data.remainingOxygen.ToString("0"), UITheme.Label, GUILayout.Width(50f));
-                GUILayout.EndHorizontal();
+                GUILayout.Label(localPlayer.data.remainingOxygen.ToString("0"), InsightUi.Label, GUILayout.Width(50f));
+                InsightUi.EndHorizontal();
             }
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.DragWindow();
         }
@@ -4492,14 +3758,14 @@ namespace ContentWarning
         {
             // Compact tool-oriented layout: controls first, mode grid second,
             // context-sensitive content last. No oversized cards or redundant chrome.
-            GUILayout.Label(T("RAYCAST"), UITheme.Header, GUILayout.Height(20f));
+            InsightUi.PageHeader(T("RAYCAST"), "Raycast duplicate tool");
 
             // ---------------------------------------------------------
             // TOP BAR: enable + distance
             // ---------------------------------------------------------
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            bool newEnabled = UITheme.DrawToggleButton(
+            bool newEnabled = InsightUi.DrawToggleButton(
                 rayDuplicateEnabled ? "ACTIVE" : "INACTIVE",
                 rayDuplicateEnabled,
                 28f
@@ -4512,36 +3778,36 @@ namespace ContentWarning
 
             GUILayout.Label(
                 "DISTANCE",
-                UITheme.Label,
+                InsightUi.Label,
                 GUILayout.Width(62f),
                 GUILayout.Height(28f)
             );
 
-            if (UITheme.DrawButton(T("-"), 24f))
+            if (InsightUi.DrawButton(T("-"), 24f))
                 DuplicateController.SetDistance(
                     Mathf.Max(1f, DuplicateController.GetDistance() - 1f)
                 );
 
             GUILayout.Label(
                 $"{DuplicateController.GetDistance():F0}m",
-                UITheme.Label,
+                InsightUi.Label,
                 GUILayout.Width(42f),
                 GUILayout.Height(28f)
             );
 
-            if (UITheme.DrawButton(T("+"), 24f))
+            if (InsightUi.DrawButton(T("+"), 24f))
                 DuplicateController.SetDistance(
                     DuplicateController.GetDistance() + 1f
                 );
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
-            UITheme.Divider(5f);
+            InsightUi.Divider(5f);
 
             // ---------------------------------------------------------
             // MODE GRID
             // ---------------------------------------------------------
-            UITheme.SectionLabel(T("MODE"));
+            InsightUi.SectionLabel(T("MODE"));
 
             DuplicateController.RayToolMode currentMode = DuplicateController.Mode;
 
@@ -4586,7 +3852,7 @@ namespace ContentWarning
                 // Selected indicator, matching the sidebar language.
                 if (selected)
                 {
-                    GUI.color = UITheme.Accent;
+                    GUI.color = InsightUi.Accent;
                     GUI.DrawTexture(
                         new Rect(cell.x, cell.y + 3f, 2f, cell.height - 6f),
                         Texture2D.whiteTexture
@@ -4610,7 +3876,7 @@ namespace ContentWarning
 
                 GUI.color = Color.white;
 
-                GUIStyle modeStyle = new GUIStyle(UITheme.Label)
+                GUIStyle modeStyle = new GUIStyle(InsightUi.Label)
                 {
                     alignment = TextAnchor.MiddleLeft,
                     fontSize = 10,
@@ -4646,29 +3912,29 @@ namespace ContentWarning
                 }
             }
 
-            UITheme.Divider(5f);
+            InsightUi.Divider(5f);
 
             // ---------------------------------------------------------
             // CONTEXT LINE
             // ---------------------------------------------------------
             string modeHint = GetRaycastModeHint(currentMode);
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             GUILayout.Label(
                 "MODE",
-                UITheme.Label,
+                InsightUi.Label,
                 GUILayout.Width(38f)
             );
 
-            GUIStyle modeValueStyle = new GUIStyle(UITheme.Label)
+            GUIStyle modeValueStyle = new GUIStyle(InsightUi.Label)
             {
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft,
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0)
             };
-            modeValueStyle.normal.textColor = UITheme.TextHeader;
+            modeValueStyle.normal.textColor = InsightUi.TextHeader;
 
             GUILayout.Label(
                 rayModeNames[(int)currentMode],
@@ -4679,10 +3945,10 @@ namespace ContentWarning
 
             GUILayout.Label(
                 modeHint,
-                UITheme.Label
+                InsightUi.Label
             );
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             // ---------------------------------------------------------
             // MODE-SPECIFIC CONTENT
@@ -4690,39 +3956,39 @@ namespace ContentWarning
             switch (currentMode)
             {
                 case DuplicateController.RayToolMode.Inspect:
-                    UITheme.Divider(4f);
-                    GUILayout.Label(T("INSPECTED OBJECT"), UITheme.Label);
+                    InsightUi.Divider(4f);
+                    GUILayout.Label(T("INSPECTED OBJECT"), InsightUi.Label);
 
-                    rayInspectScrollPos = UITheme.BeginScrollView(
+                    rayInspectScrollPos = InsightUi.BeginScrollView(
                         rayInspectScrollPos,
                         GUILayout.Height(112f)
                     );
 
                     if (DuplicateController.LastInspectLines.Count == 0)
                     {
-                        GUILayout.Label(T("No object inspected."), UITheme.Label);
+                        GUILayout.Label(T("No object inspected."), InsightUi.Label);
                     }
                     else
                     {
                         foreach (string line in DuplicateController.LastInspectLines)
-                            GUILayout.Label(line, UITheme.Label);
+                            GUILayout.Label(line, InsightUi.Label);
                     }
 
-                    UITheme.EndScrollView();
+                    InsightUi.EndScrollView();
                     break;
 
                 case DuplicateController.RayToolMode.Spawn:
-                    UITheme.Divider(4f);
+                    InsightUi.Divider(4f);
 
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label(T("ITEM"), UITheme.Label, GUILayout.Width(35f));
+                    InsightUi.BeginHorizontal();
+                    GUILayout.Label(T("ITEM"), InsightUi.Label, GUILayout.Width(35f));
                     GUILayout.Label(
                         itemList[selectedRaySpawnItemIndex],
-                        UITheme.Header
+                        InsightUi.Header
                     );
-                    GUILayout.EndHorizontal();
+                    InsightUi.EndHorizontal();
 
-                    raySpawnScrollPos = UITheme.BeginScrollView(
+                    raySpawnScrollPos = InsightUi.BeginScrollView(
                         raySpawnScrollPos,
                         GUILayout.Height(112f)
                     );
@@ -4730,9 +3996,9 @@ namespace ContentWarning
                     for (int i = 0; i < itemList.Length; i++)
                     {
                         bool selected = i == selectedRaySpawnItemIndex;
-                        GUI.backgroundColor = selected ? UITheme.Accent : Color.gray;
+                        GUI.backgroundColor = selected ? InsightUi.Accent : Color.gray;
 
-                        if (UITheme.DrawButton(itemList[i], 22f))
+                        if (InsightUi.DrawButton(itemList[i], 22f))
                         {
                             selectedRaySpawnItemIndex = i;
                             DuplicateController.SpawnItemName = itemList[i];
@@ -4740,7 +4006,7 @@ namespace ContentWarning
                     }
 
                     GUI.backgroundColor = Color.white;
-                    UITheme.EndScrollView();
+                    InsightUi.EndScrollView();
                     break;
             }
 
@@ -4776,8 +4042,8 @@ namespace ContentWarning
         {
             Color oldColor = GUI.color;
             GUI.color = active
-                ? UITheme.Accent
-                : UITheme.TextMuted;
+                ? InsightUi.Accent
+                : InsightUi.TextMuted;
 
             float x = rect.x;
             float y = rect.y;
@@ -4848,33 +4114,33 @@ namespace ContentWarning
 
         private bool DrawEspToggle(string label, bool value, float width = 155f, float height = 27f)
         {
-            GUILayout.BeginVertical(GUILayout.Width(width));
-            bool result = UITheme.DrawToggleButton(label, value, height);
-            GUILayout.EndVertical();
+            InsightUi.BeginVertical(GUILayout.Width(width));
+            bool result = InsightUi.DrawToggleButton(label, value, height);
+            InsightUi.EndVertical();
             return result;
         }
 
         private bool DrawEspAction(string label, float width = 86f, float height = 25f)
         {
-            GUILayout.BeginVertical(GUILayout.Width(width));
-            bool clicked = UITheme.DrawButton(label, height);
-            GUILayout.EndVertical();
+            InsightUi.BeginVertical(GUILayout.Width(width));
+            bool clicked = InsightUi.DrawButton(label, height);
+            InsightUi.EndVertical();
             return clicked;
         }
 
         private void DrawEspSection(string title, string subtitle = null)
         {
-            UITheme.SectionLabel(title);
+            InsightUi.SectionLabel(title);
             if (!string.IsNullOrEmpty(subtitle))
-                GUILayout.Label(subtitle, UITheme.Label, GUILayout.Height(15f));
-            UITheme.Divider(5f);
+                GUILayout.Label(subtitle, InsightUi.Label, GUILayout.Height(15f));
+            InsightUi.Divider(5f);
         }
 
         private void DrawEspTwoToggles(
             string leftLabel, ref bool leftValue,
             string rightLabel, ref bool rightValue)
         {
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             bool nextLeft = DrawEspToggle(leftLabel, leftValue, 150f, 26f);
             if (nextLeft != leftValue)
@@ -4892,7 +4158,7 @@ namespace ContentWarning
                 SyncESPSettings();
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
         }
 
         private void DrawEspTab()
@@ -4914,42 +4180,42 @@ namespace ContentWarning
             // Гарантируем максимальную дальность каждый кадр меню.
             ESPRenderer.SetMaxDistance(ESP_MAX_DISTANCE);
 
-            GUILayout.BeginHorizontal(GUILayout.Height(32f));
+            InsightUi.BeginHorizontal(GUILayout.Height(32f));
 
-            GUILayout.BeginVertical();
-            GUILayout.Label(T("ESP"), UITheme.Header, GUILayout.Height(18f));
-            GUILayout.Label(T("Targets and display controls"), UITheme.Label, GUILayout.Height(14f));
-            GUILayout.EndVertical();
+            InsightUi.BeginVertical();
+            GUILayout.Label(T("ESP"), InsightUi.Header, GUILayout.Height(18f));
+            GUILayout.Label(T("Targets and display controls"), InsightUi.Label, GUILayout.Height(14f));
+            InsightUi.EndVertical();
 
             GUILayout.FlexibleSpace();
 
-            GUI.color = activeTargets > 0 ? UITheme.Accent : UITheme.TextMuted;
+            GUI.color = activeTargets > 0 ? InsightUi.Accent : InsightUi.TextMuted;
             GUILayout.Label(
                 $"{activeTargets}/3 TARGETS",
-                UITheme.Label,
+                InsightUi.Label,
                 GUILayout.Width(86f),
                 GUILayout.Height(20f)
             );
             GUI.color = Color.white;
 
-            GUILayout.EndHorizontal();
-            UITheme.Divider(6f);
+            InsightUi.EndHorizontal();
+            InsightUi.Divider(6f);
 
-            espScrollPos = UITheme.BeginScrollView(
+            espScrollPos = InsightUi.BeginScrollView(
                 espScrollPos,
                 GUILayout.ExpandWidth(true),
                 GUILayout.ExpandHeight(true)
             );
 
-            GUILayout.BeginHorizontal(GUILayout.ExpandWidth(true));
+            InsightUi.BeginHorizontal(GUILayout.ExpandWidth(true));
 
             // ============================================================
             // LEFT COLUMN — TARGETS / BASIC DISPLAY
             // ============================================================
-            GUILayout.BeginVertical(GUILayout.Width(330f));
+            InsightUi.BeginVertical(GUILayout.ExpandWidth(true));
 
             DrawEspSection("TARGETS", "Choose which entities should be rendered.");
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             bool p = DrawEspToggle("Players", espPlayers, 100f, 27f);
             if (p != espPlayers) { espPlayers = p; SyncESPSettings(); }
@@ -4964,7 +4230,7 @@ namespace ContentWarning
             bool it = DrawEspToggle("Items", espItems, 100f, 27f);
             if (it != espItems) { espItems = it; SyncESPSettings(); }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(8f);
             DrawEspSection("PLAYERS");
@@ -4988,7 +4254,7 @@ namespace ContentWarning
                 "Aggro", ref espAggro
             );
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(10f);
 
@@ -5012,10 +4278,10 @@ namespace ContentWarning
             // ============================================================
             // RIGHT COLUMN — BOX / TEXT / PRESETS
             // ============================================================
-            GUILayout.BeginVertical(GUILayout.Width(330f));
+            InsightUi.BeginVertical(GUILayout.ExpandWidth(true));
 
             DrawEspSection("BOX STYLE", "Monster box rendering.");
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             bool full = DrawEspToggle("Full", espMonsterBox, 96f, 26f);
             if (full != espMonsterBox)
@@ -5045,53 +4311,50 @@ namespace ContentWarning
                 SyncESPSettings();
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(10f);
             DrawEspSection("TEXT", "Label size and fixed maximum ESP range.");
 
-            GUILayout.BeginHorizontal(GUILayout.Height(27f));
-            GUILayout.Label(T("Text Size"), UITheme.Label, GUILayout.Width(70f));
+            InsightUi.BeginHorizontal(GUILayout.Height(27f));
+            GUILayout.Label(T("Text Size"), InsightUi.Label, GUILayout.Width(70f));
             int nextSize = Mathf.RoundToInt(
                 GUILayout.HorizontalSlider(espTextSize, 8f, 24f, GUILayout.ExpandWidth(true))
             );
-            GUILayout.Label(espTextSize.ToString(), UITheme.Label, GUILayout.Width(34f));
+            GUILayout.Label(espTextSize.ToString(), InsightUi.Label, GUILayout.Width(34f));
             if (nextSize != espTextSize)
             {
                 espTextSize = nextSize;
                 UpdateESPTextSize(espTextSize);
             }
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             GUILayout.Space(8f);
             DrawEspSection("PRESETS", "Apply a complete ESP configuration.");
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             if (DrawEspAction("All", 68f)) ApplyEspPreset(0);
             if (DrawEspAction("Loot", 68f)) ApplyEspPreset(1);
             if (DrawEspAction("Combat", 78f)) ApplyEspPreset(2);
             if (DrawEspAction("Clear", 68f)) ApplyEspPreset(3);
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(7f);
             if (DrawEspAction("Reset ESP", 110f, 25f))
                 ApplyEspPreset(3);
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
-            UITheme.EndScrollView();
+            InsightUi.EndScrollView();
             GUI.DragWindow();
         }
 
 
         private void DrawVisualsTab()
         {
-            GUILayout.Space(2f);
-            GUILayout.Label(T("CAMERA"), UITheme.Header, GUILayout.Height(22f));
-            GUILayout.Label(T("Camera controls for the local player."), UITheme.Label);
-            GUILayout.Space(8f);
+            InsightUi.PageHeader(T("CAMERA"), T("Camera controls for the local player."));
 
-            bool nextFov = UITheme.DrawToggleButton(T("Custom FOV"), customFovEnabled, 30f);
+            bool nextFov = InsightUi.DrawToggleButton(T("Custom FOV"), customFovEnabled, 30f);
             if (nextFov != customFovEnabled)
             {
                 customFovEnabled = nextFov;
@@ -5101,17 +4364,17 @@ namespace ContentWarning
             if (customFovEnabled)
             {
                 GUILayout.Space(4f);
-                GUILayout.BeginHorizontal(GUILayout.Height(28f));
-                GUILayout.Label("FOV", UITheme.Label, GUILayout.Width(70f));
+                InsightUi.BeginHorizontal(GUILayout.Height(28f));
+                GUILayout.Label("FOV", InsightUi.Label, GUILayout.Width(70f));
                 float nextFovValue = Mathf.Round(GUILayout.HorizontalSlider(customFov, 60f, 130f, GUILayout.ExpandWidth(true)));
-                GUILayout.Label(nextFovValue.ToString("0") + "°", UITheme.Label, GUILayout.Width(42f));
+                GUILayout.Label(nextFovValue.ToString("0") + "°", InsightUi.Label, GUILayout.Width(42f));
                 customFov = nextFovValue;
-                GUILayout.EndHorizontal();
+                InsightUi.EndHorizontal();
             }
 
             GUILayout.Space(4f);
 
-            bool nextShake = UITheme.DrawToggleButton(T("Camera Shake"), cameraShakeDisabled, 30f);
+            bool nextShake = InsightUi.DrawToggleButton(T("Camera Shake"), cameraShakeDisabled, 30f);
             if (nextShake != cameraShakeDisabled)
             {
                 cameraShakeDisabled = nextShake;
@@ -5119,9 +4382,9 @@ namespace ContentWarning
             }
 
             GUILayout.Space(10f);
-            UITheme.Divider(1f);
+            InsightUi.Divider(1f);
             GUILayout.Space(6f);
-            GUILayout.Label(T(cameraShakeDisabled ? "Camera shake disabled" : "Camera shake enabled"), UITheme.Label);
+            GUILayout.Label(T(cameraShakeDisabled ? "Camera shake disabled" : "Camera shake enabled"), InsightUi.Label);
         }
 
         private Camera GetVisualCamera()
@@ -5330,17 +4593,17 @@ namespace ContentWarning
 
         private bool DrawGameButton(string label, float width = 200f, float height = 30f)
         {
-            GUILayout.BeginVertical(GUILayout.Width(width));
-            bool clicked = UITheme.DrawButton(label, height);
-            GUILayout.EndVertical();
+            InsightUi.BeginVertical(GUILayout.Width(width));
+            bool clicked = InsightUi.DrawButton(label, height);
+            InsightUi.EndVertical();
             return clicked;
         }
 
         private bool DrawGameToggle(string label, bool value, float width = 200f, float height = 30f)
         {
-            GUILayout.BeginVertical(GUILayout.Width(width));
-            bool result = UITheme.DrawToggleButton(label, value, height);
-            GUILayout.EndVertical();
+            InsightUi.BeginVertical(GUILayout.Width(width));
+            bool result = InsightUi.DrawToggleButton(label, value, height);
+            InsightUi.EndVertical();
             return result;
         }
 
@@ -5351,7 +4614,7 @@ namespace ContentWarning
         {
             if (gameStatusStyle == null)
             {
-                gameStatusStyle = new GUIStyle(UITheme.Label)
+                gameStatusStyle = new GUIStyle(InsightUi.Label)
                 {
                     fontSize = 10,
                     fontStyle = FontStyle.Bold,
@@ -5363,7 +4626,7 @@ namespace ContentWarning
 
             if (gameHintStyle == null)
             {
-                gameHintStyle = new GUIStyle(UITheme.Label)
+                gameHintStyle = new GUIStyle(InsightUi.Label)
                 {
                     fontSize = 9,
                     fontStyle = FontStyle.Normal,
@@ -5372,7 +4635,7 @@ namespace ContentWarning
                     margin = new RectOffset(0, 0, 0, 0)
                 };
 
-                gameHintStyle.normal.textColor = UITheme.TextMuted;
+                gameHintStyle.normal.textColor = InsightUi.TextMuted;
             }
         }
 
@@ -5385,16 +4648,16 @@ namespace ContentWarning
             // HEADER
             // ============================================================
 
-            GUILayout.BeginHorizontal(GUILayout.Height(34f));
+            InsightUi.BeginHorizontal(GUILayout.Height(34f));
 
-            GUILayout.BeginVertical();
-            GUILayout.Label(T("GAME CONTROL"), UITheme.Header, GUILayout.Height(19f));
+            InsightUi.BeginVertical();
+            GUILayout.Label(T("GAME CONTROL"), InsightUi.Header, GUILayout.Height(19f));
             GUILayout.Label(
                 "Monster behaviour, aggression and emergency controls.",
                 gameHintStyle,
                 GUILayout.Height(14f)
             );
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.FlexibleSpace();
 
@@ -5402,8 +4665,8 @@ namespace ContentWarning
             string aggroState = noAggroAll ? "ALL BLOCKED" : (noAggroSelf ? "SELF BLOCKED" : "NORMAL");
 
             GUI.color = monsterState == "NORMAL"
-                ? UITheme.TextMuted
-                : UITheme.Accent;
+                ? InsightUi.TextMuted
+                : InsightUi.Accent;
 
             GUILayout.Label(
                 "MONSTERS  " + monsterState,
@@ -5413,8 +4676,8 @@ namespace ContentWarning
             );
 
             GUI.color = aggroState == "NORMAL"
-                ? UITheme.TextMuted
-                : UITheme.Accent;
+                ? InsightUi.TextMuted
+                : InsightUi.Accent;
 
             GUILayout.Label(
                 "AGGRO  " + aggroState,
@@ -5424,9 +4687,9 @@ namespace ContentWarning
             );
 
             GUI.color = Color.white;
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
-            UITheme.Divider(7f);
+            InsightUi.Divider(7f);
 
             // ============================================================
             // MONSTER CONTROL
@@ -5434,10 +4697,10 @@ namespace ContentWarning
             // Текст самого переключателя остаётся чистым — без ON/OFF.
             // ============================================================
 
-            UITheme.SectionLabel(T("MONSTER CONTROL"));
+            InsightUi.SectionLabel(T("MONSTER CONTROL"));
             GUILayout.Space(2f);
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             bool newSlowMonsters = DrawGameToggle("Slow Monsters", slowMonsters, 202f, 31f);
             if (newSlowMonsters != slowMonsters)
@@ -5467,7 +4730,7 @@ namespace ContentWarning
             }
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(10f);
 
@@ -5475,10 +4738,10 @@ namespace ContentWarning
             // AGGRESSION CONTROL
             // ============================================================
 
-            UITheme.SectionLabel(T("AGGRESSION CONTROL"));
+            InsightUi.SectionLabel(T("AGGRESSION CONTROL"));
             GUILayout.Space(2f);
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             bool newNoAggroSelf = DrawGameToggle("No Aggro Self", noAggroSelf, 202f, 31f);
             if (newNoAggroSelf != noAggroSelf)
@@ -5526,7 +4789,7 @@ namespace ContentWarning
 
             GUILayout.Space(7f);
 
-            GUILayout.BeginVertical(GUILayout.Width(202f));
+            InsightUi.BeginVertical(GUILayout.Width(202f));
             GUILayout.Label(
                 noAggroAll
                     ? "All monster aggression is blocked."
@@ -5534,10 +4797,10 @@ namespace ContentWarning
                 gameHintStyle,
                 GUILayout.Height(31f)
             );
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(10f);
 
@@ -5545,10 +4808,10 @@ namespace ContentWarning
             // QUICK ACTIONS
             // ============================================================
 
-            UITheme.SectionLabel(T("QUICK ACTIONS"));
+            InsightUi.SectionLabel(T("QUICK ACTIONS"));
             GUILayout.Space(2f);
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             GUI.color = new Color(0.95f, 0.36f, 0.36f);
             if (DrawGameButton("Kill All Monsters", 202f, 31f))
@@ -5593,33 +4856,33 @@ namespace ContentWarning
             GUI.color = Color.white;
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(7f);
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            GUILayout.BeginVertical(GUILayout.Width(202f));
-            GUI.color = UITheme.TextMuted;
+            InsightUi.BeginVertical(GUILayout.Width(202f));
+            GUI.color = InsightUi.TextMuted;
             GUILayout.Label(
                 "Emergency action. Applies to every monster currently active.",
                 gameHintStyle,
                 GUILayout.Height(30f)
             );
             GUI.color = Color.white;
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(7f);
 
-            GUILayout.BeginVertical(GUILayout.Width(202f));
-            GUI.color = UITheme.TextMuted;
+            InsightUi.BeginVertical(GUILayout.Width(202f));
+            GUI.color = InsightUi.TextMuted;
             GUILayout.Label(
                 ShowAggroMenu ? "Target selector is open." : "Target selector is closed.",
                 gameHintStyle,
                 GUILayout.Height(30f)
             );
             GUI.color = Color.white;
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(7f);
 
@@ -5631,7 +4894,7 @@ namespace ContentWarning
             GUI.color = Color.white;
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.DragWindow();
         }
@@ -5745,60 +5008,60 @@ namespace ContentWarning
             // HEADER
             // ============================================================
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            GUILayout.BeginVertical();
+            InsightUi.BeginVertical();
 
-            GUILayout.Label(T("PLAYERS"), UITheme.Header);
+            GUILayout.Label(T("PLAYERS"), InsightUi.Header);
 
             GUILayout.Label(
                 $"{playerCount} player{(playerCount == 1 ? "" : "s")} in lobby",
-                UITheme.Label
+                InsightUi.Label
             );
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.FlexibleSpace();
 
             if (selectedPlayer != null)
             {
-                GUILayout.BeginVertical(
+                InsightUi.BeginVertical(
                     GUILayout.Width(150f)
                 );
 
-                UITheme.SectionLabel(T("SELECTED"));
+                InsightUi.SectionLabel(T("SELECTED"));
 
                 GUILayout.Label(
                     VisorController.GetPlayerName(selectedPlayer),
-                    UITheme.Label
+                    InsightUi.Label
                 );
 
-                GUILayout.EndVertical();
+                InsightUi.EndVertical();
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
-            UITheme.Divider(8f);
+            InsightUi.Divider(8f);
 
             // ============================================================
             // MAIN CONTENT
             // ============================================================
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             // ============================================================
             // LEFT — PLAYER LIST
             // ============================================================
 
-            GUILayout.BeginVertical(
+            InsightUi.BeginVertical(
                 GUILayout.Width(245f)
             );
 
-            UITheme.SectionLabel(T("LOBBY"));
+            InsightUi.SectionLabel(T("LOBBY"));
 
             GUILayout.Space(3f);
 
-            playersScrollPos = UITheme.BeginScrollView(
+            playersScrollPos = InsightUi.BeginScrollView(
                 playersScrollPos,
                 GUILayout.Width(245f),
                 GUILayout.Height(365f)
@@ -5837,7 +5100,7 @@ namespace ContentWarning
                         GUI.DrawTexture(rowRect, mainSidebarBgTexture);
                     }
 
-                    GUIStyle nameStyle = new GUIStyle(UITheme.Label)
+                    GUIStyle nameStyle = new GUIStyle(InsightUi.Label)
                     {
                         fontSize = 10,
                         fontStyle = isSelected ? FontStyle.Bold : FontStyle.Normal,
@@ -5846,7 +5109,7 @@ namespace ContentWarning
                         padding = new RectOffset(0, 0, 0, 0),
                         margin = new RectOffset(0, 0, 0, 0)
                     };
-                    nameStyle.normal.textColor = isSelected ? UITheme.TextHeader : UITheme.TextMuted;
+                    nameStyle.normal.textColor = isSelected ? InsightUi.TextHeader : InsightUi.TextMuted;
 
                     GUI.Label(
                         new Rect(rowRect.x + 12f, rowRect.y, rowRect.width - 24f, rowRect.height),
@@ -5883,28 +5146,28 @@ namespace ContentWarning
 
                 GUILayout.Label(
                     "No players found",
-                    UITheme.Label
+                    InsightUi.Label
                 );
             }
 
-            UITheme.EndScrollView();
+            InsightUi.EndScrollView();
 
             GUILayout.Space(6f);
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            UITheme.SectionLabel(T("ONLINE"));
+            InsightUi.SectionLabel(T("ONLINE"));
 
             GUILayout.FlexibleSpace();
 
             GUILayout.Label(
                 playerCount.ToString(),
-                UITheme.Label
+                InsightUi.Label
             );
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             // ============================================================
             // CENTER SEPARATOR
@@ -5912,7 +5175,7 @@ namespace ContentWarning
 
             GUILayout.Space(8f);
 
-            UITheme.Divider(1f);
+            InsightUi.Divider(1f);
 
             GUILayout.Space(8f);
 
@@ -5920,7 +5183,7 @@ namespace ContentWarning
             // RIGHT — SELECTED PLAYER
             // ============================================================
 
-            GUILayout.BeginVertical(
+            InsightUi.BeginVertical(
                 GUILayout.Width(425f),
                 GUILayout.Height(395f)
             );
@@ -5929,17 +5192,17 @@ namespace ContentWarning
             {
                 GUILayout.FlexibleSpace();
 
-                GUILayout.BeginHorizontal();
+                InsightUi.BeginHorizontal();
 
                 GUILayout.FlexibleSpace();
 
-                GUILayout.BeginVertical(
+                InsightUi.BeginVertical(
                     GUILayout.Width(260f)
                 );
 
                 GUILayout.Label(
                     "NO PLAYER SELECTED",
-                    UITheme.Header
+                    InsightUi.Header
                 );
 
                 GUILayout.Space(5f);
@@ -5947,14 +5210,14 @@ namespace ContentWarning
                 GUILayout.Label(
                     "Select a player from the lobby list\n" +
                     "to view available actions.",
-                    UITheme.Label
+                    InsightUi.Label
                 );
 
-                GUILayout.EndVertical();
+                InsightUi.EndVertical();
 
                 GUILayout.FlexibleSpace();
 
-                GUILayout.EndHorizontal();
+                InsightUi.EndHorizontal();
 
                 GUILayout.FlexibleSpace();
             }
@@ -5963,9 +5226,9 @@ namespace ContentWarning
                 DrawPlayerDetailPanel(selectedPlayer);
             }
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             // ============================================================
             // GLOBAL ACTIONS
@@ -5973,7 +5236,7 @@ namespace ContentWarning
 
             GUILayout.Space(8f);
 
-            UITheme.Divider(6f);
+            InsightUi.Divider(6f);
 
             DrawBulkActionsFooter();
 
@@ -5990,31 +5253,31 @@ namespace ContentWarning
             float health = player.data?.health ?? 0;
             bool isDead = player.data?.dead ?? false;
 
-            GUILayout.Label(playerName, UITheme.Header);
-            GUILayout.Label($"HP: {health:F0} · {(isDead ? "DEAD" : "ALIVE")}", UITheme.Label);
+            GUILayout.Label(playerName, InsightUi.Header);
+            GUILayout.Label($"HP: {health:F0} · {(isDead ? "DEAD" : "ALIVE")}", InsightUi.Label);
             GUILayout.Space(6);
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("Heal"), 25f)) HealPlayer(player);
-            if (UITheme.DrawButton(T("Damage"), 25f)) DamagePlayer(player, 5f);
-            if (UITheme.DrawButton(T("Kill"), 25f)) KillPlayer(player);
-            if (UITheme.DrawButton(T("Revive"), 25f)) RevivePlayer(player);
-            GUILayout.EndHorizontal();
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("Heal"), 25f)) HealPlayer(player);
+            if (InsightUi.DrawButton(T("Damage"), 25f)) DamagePlayer(player, 5f);
+            if (InsightUi.DrawButton(T("Kill"), 25f)) KillPlayer(player);
+            if (InsightUi.DrawButton(T("Revive"), 25f)) RevivePlayer(player);
+            InsightUi.EndHorizontal();
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("To Me"), 25f)) TeleportToMe(player);
-            if (UITheme.DrawButton(T("To Him"), 25f)) TeleportToHim(player);
-            if (UITheme.DrawButton(T("To Dome"), 25f)) TeleportSelfToDome();
-            if (UITheme.DrawButton(T("Shock"), 25f)) ShockPlayer(player);
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("To Me"), 25f)) TeleportToMe(player);
+            if (InsightUi.DrawButton(T("To Him"), 25f)) TeleportToHim(player);
+            if (InsightUi.DrawButton(T("To Dome"), 25f)) TeleportSelfToDome();
+            if (InsightUi.DrawButton(T("Shock"), 25f)) ShockPlayer(player);
+            InsightUi.EndHorizontal();
+            InsightUi.BeginHorizontal();
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("Steam Profile"), 25f))
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("Steam Profile"), 25f))
             {
                 CopySteamProfileToClipboard(player);
             }
-            if (UITheme.DrawButton(T("Open Steam"), 25f))
+            if (InsightUi.DrawButton(T("Open Steam"), 25f))
             {
                 string url = GetPlayerSteamProfileUrl(player);
                 if (!string.IsNullOrEmpty(url))
@@ -6027,22 +5290,22 @@ namespace ContentWarning
                     Notification.Info("Steam", "Failed to open profile", NotificationDuration.med);
                 }
             }
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             bool isSleepLoopActive = sleepLoopEnabled && selectedSleepTarget == player;
-            bool sleepClicked = UITheme.DrawToggleButton(
+            bool sleepClicked = InsightUi.DrawToggleButton(
                 isSleepLoopActive ? "Sleep: ON" : "Sleep: OFF", isSleepLoopActive, 25f) != isSleepLoopActive;
             if (sleepClicked) ToggleSleepLoop(player);
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             bool isGodmode = IsGodmodeEnabled(player);
-            bool godmodeClicked = UITheme.DrawToggleButton(
+            bool godmodeClicked = InsightUi.DrawToggleButton(
                 isGodmode ? "Godmode: ON" : "Godmode: OFF", isGodmode, 25f) != isGodmode;
             if (godmodeClicked) ToggleGodmode(player);
 
-            UITheme.Divider(6f);
+            InsightUi.Divider(6f);
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("Set Nickname"), 25f))
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("Set Nickname"), 25f))
             {
                 showNameInput = !showNameInput;
                 if (showNameInput)
@@ -6053,7 +5316,7 @@ namespace ContentWarning
             }
             if (isNameSpoofed)
             {
-                if (UITheme.DrawButton(T("Reset Name"), 25f))
+                if (InsightUi.DrawButton(T("Reset Name"), 25f))
                 {
                     NameSpoofer.ResetPlayerName(player);
                     nameInputText = VisorController.GetPlayerName(player);
@@ -6062,16 +5325,16 @@ namespace ContentWarning
                     logger.LogInfo($"Reset name for {selectedPlayerName}");
                 }
             }
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             if (showNameInput)
             {
-                GUILayout.BeginVertical("box");
-                GUILayout.Label($"New nickname for {selectedPlayerName}:", UITheme.Label);
+                InsightUi.BeginVertical("box");
+                GUILayout.Label($"New nickname for {selectedPlayerName}:", InsightUi.Label);
 
-                GUILayout.BeginHorizontal();
+                InsightUi.BeginHorizontal();
                 nameInputText = GUILayout.TextField(nameInputText, GUILayout.Height(28), GUILayout.Width(180));
-                if (UITheme.DrawButton(T("Apply"), 28f))
+                if (InsightUi.DrawButton(T("Apply"), 28f))
                 {
                     if (!string.IsNullOrEmpty(nameInputText))
                     {
@@ -6081,13 +5344,13 @@ namespace ContentWarning
                         logger.LogInfo($"Changed name to '{nameInputText}' for {selectedPlayerName}");
                     }
                 }
-                GUILayout.EndHorizontal();
+                InsightUi.EndHorizontal();
 
-                if (UITheme.DrawButton(T("Close"), 22f))
+                if (InsightUi.DrawButton(T("Close"), 22f))
                 {
                     showNameInput = false;
                 }
-                GUILayout.EndVertical();
+                InsightUi.EndVertical();
             }
         }
 
@@ -6097,19 +5360,19 @@ namespace ContentWarning
         // ============================================================
         private void DrawBulkActionsFooter()
         {
-            UITheme.SectionLabel(T("ALL PLAYERS"));
+            InsightUi.SectionLabel(T("ALL PLAYERS"));
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("Heal All"), 28f)) HealAllPlayers();
-            if (UITheme.DrawButton(T("Kill All"), 28f)) KillAllPlayers();
-            if (UITheme.DrawButton(T("Revive All"), 28f)) ReviveAllPlayers();
-            if (UITheme.DrawButton(T("To Dome All"), 28f)) TeleportAllToDome();
-            if (UITheme.DrawButton(T("Sleep All"), 28f)) ForceAllSleep();
-            GUILayout.EndHorizontal();
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("Heal All"), 28f)) HealAllPlayers();
+            if (InsightUi.DrawButton(T("Kill All"), 28f)) KillAllPlayers();
+            if (InsightUi.DrawButton(T("Revive All"), 28f)) ReviveAllPlayers();
+            if (InsightUi.DrawButton(T("To Dome All"), 28f)) TeleportAllToDome();
+            if (InsightUi.DrawButton(T("Sleep All"), 28f)) ForceAllSleep();
+            InsightUi.EndHorizontal();
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("Add MC All (2000)"), 28f)) SendMetaCoinsToAll(2000);
-            if (UITheme.DrawButton(T("Set All Names"), 28f))
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("Add MC All (2000)"), 28f)) SendMetaCoinsToAll(2000);
+            if (InsightUi.DrawButton(T("Set All Names"), 28f))
             {
                 showNameInputAll = !showNameInputAll;
                 if (showNameInputAll)
@@ -6118,21 +5381,21 @@ namespace ContentWarning
                     logger.LogInfo("Opened name input for ALL players");
                 }
             }
-            if (UITheme.DrawButton(T("Reset All Names"), 28f))
+            if (InsightUi.DrawButton(T("Reset All Names"), 28f))
             {
                 NameSpoofer.ResetAllNames();
                 logger.LogInfo("Reset ALL names");
             }
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             if (showNameInputAll)
             {
-                GUILayout.BeginVertical("box");
-                GUILayout.Label(T("Set nickname for ALL players:"), UITheme.Label);
+                InsightUi.BeginVertical("box");
+                GUILayout.Label(T("Set nickname for ALL players:"), InsightUi.Label);
 
-                GUILayout.BeginHorizontal();
+                InsightUi.BeginHorizontal();
                 nameInputAllText = GUILayout.TextField(nameInputAllText, GUILayout.Height(28), GUILayout.Width(180));
-                if (UITheme.DrawButton(T("Apply All"), 28f))
+                if (InsightUi.DrawButton(T("Apply All"), 28f))
                 {
                     if (!string.IsNullOrEmpty(nameInputAllText))
                     {
@@ -6141,13 +5404,13 @@ namespace ContentWarning
                         logger.LogInfo($"Applied name '{nameInputAllText}' to ALL players");
                     }
                 }
-                GUILayout.EndHorizontal();
+                InsightUi.EndHorizontal();
 
-                if (UITheme.DrawButton(T("Close"), 22f))
+                if (InsightUi.DrawButton(T("Close"), 22f))
                 {
                     showNameInputAll = false;
                 }
-                GUILayout.EndVertical();
+                InsightUi.EndVertical();
             }
         }
 
@@ -6228,7 +5491,7 @@ namespace ContentWarning
 
         // ============================================================
         //  ПРОЦЕДУРНЫЙ ФЛЭТ-ДИЗАЙН ПЛИТОК (в цветах темы Void Violet
-        //  из UITheme.cs) — вместо дефолтных серых кнопок Unity.
+        //  из InsightUi.cs) — вместо дефолтных серых кнопок Unity.
         //  Скруглённый прямоугольник, тонкая рамка, отдельный "hover"-
         //  вариант чуть светлее с акцентной рамкой.
         // ============================================================
@@ -6320,7 +5583,7 @@ namespace ContentWarning
                 8,
                 new Color(0.08f, 0.12f, 0.19f, 0.98f),
                 new Color(0.05f, 0.08f, 0.14f, 0.98f),
-                UITheme.Accent
+                InsightUi.Accent
             );
 
             spawnCellSelectedTex = MakeRoundedTex(
@@ -6343,7 +5606,7 @@ namespace ContentWarning
             };
 
             spawnCellStyle.normal.background = spawnCellNormalTex;
-            spawnCellStyle.normal.textColor = UITheme.TextHeader;
+            spawnCellStyle.normal.textColor = InsightUi.TextHeader;
             spawnCellStyle.hover.background = spawnCellHoverTex;
             spawnCellStyle.hover.textColor = Color.white;
             spawnCellStyle.active.background = spawnCellHoverTex;
@@ -6364,22 +5627,22 @@ namespace ContentWarning
                 padding = new RectOffset(8, 8, 3, 3)
             };
 
-            spawnCountStyle = new GUIStyle(UITheme.Label)
+            spawnCountStyle = new GUIStyle(InsightUi.Label)
             {
                 alignment = TextAnchor.MiddleRight,
                 fontSize = 10,
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0)
             };
-            spawnCountStyle.normal.textColor = UITheme.TextMuted;
+            spawnCountStyle.normal.textColor = InsightUi.TextMuted;
         }
 
 
         private bool DrawSpawnButton(string label, float width, float height = 27f)
         {
-            GUILayout.BeginVertical(GUILayout.Width(width));
-            bool clicked = UITheme.DrawButton(label, height);
-            GUILayout.EndVertical();
+            InsightUi.BeginVertical(GUILayout.Width(width));
+            bool clicked = InsightUi.DrawButton(label, height);
+            InsightUi.EndVertical();
             return clicked;
         }
 
@@ -6387,11 +5650,11 @@ namespace ContentWarning
         {
             EnsureSpawnStyles();
 
-            GUILayout.BeginHorizontal(GUILayout.Height(28f));
+            InsightUi.BeginHorizontal(GUILayout.Height(28f));
 
-            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
-            GUILayout.Label(title, UITheme.Header, GUILayout.Height(20f));
-            GUILayout.EndVertical();
+            InsightUi.BeginVertical(GUILayout.ExpandWidth(true));
+            GUILayout.Label(title, InsightUi.Header, GUILayout.Height(20f));
+            InsightUi.EndVertical();
 
             GUILayout.Label(totalCount.ToString(), spawnCountStyle, GUILayout.Width(42f), GUILayout.Height(24f));
 
@@ -6408,7 +5671,7 @@ namespace ContentWarning
                     refreshAction();
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
         }
 
         private string[] FilterSpawnEntries(string[] source, string search)
@@ -6441,7 +5704,7 @@ namespace ContentWarning
 
             string[] entries = FilterSpawnEntries(source, search);
 
-            scroll = UITheme.BeginScrollView(
+            scroll = InsightUi.BeginScrollView(
                 scroll,
                 GUILayout.Height(Mathf.Max(310f, cellHeight * 4.6f))
             );
@@ -6449,12 +5712,12 @@ namespace ContentWarning
             if (entries.Length == 0)
             {
                 GUILayout.Space(16f);
-                GUILayout.BeginHorizontal();
+                InsightUi.BeginHorizontal();
                 GUILayout.FlexibleSpace();
                 DrawRoomMuted("No matching entries.");
                 GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-                UITheme.EndScrollView();
+                InsightUi.EndHorizontal();
+                InsightUi.EndScrollView();
                 return;
             }
 
@@ -6462,7 +5725,7 @@ namespace ContentWarning
             {
                 if (i % columns == 0)
                 {
-                    GUILayout.BeginHorizontal();
+                    InsightUi.BeginHorizontal();
                     GUILayout.Space(2f);
                 }
 
@@ -6490,12 +5753,12 @@ namespace ContentWarning
                 if (i % columns == columns - 1 || i == entries.Length - 1)
                 {
                     GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
+                    InsightUi.EndHorizontal();
                     GUILayout.Space(5f);
                 }
             }
 
-            UITheme.EndScrollView();
+            InsightUi.EndScrollView();
         }
 
         private void DrawSpawnTab()
@@ -6505,16 +5768,16 @@ namespace ContentWarning
             // --------------------------------------------------------
             // TOP NAVIGATION
             // --------------------------------------------------------
-            GUILayout.BeginHorizontal(GUILayout.Height(31f));
+            InsightUi.BeginHorizontal(GUILayout.Height(31f));
 
             for (int i = 0; i < spawnTabs.Length; i++)
             {
-                if (UITheme.DrawSidebarTab(spawnTabs[i], spawnTab == i, 29f))
+                if (InsightUi.DrawSidebarTab(spawnTabs[i], spawnTab == i, 29f))
                     spawnTab = i;
             }
 
-            GUILayout.EndHorizontal();
-            UITheme.Divider(4f);
+            InsightUi.EndHorizontal();
+            InsightUi.Divider(4f);
 
             // --------------------------------------------------------
             // ACTIVE PAGE
@@ -6545,18 +5808,18 @@ namespace ContentWarning
                 }
             );
 
-            UITheme.Divider(4f);
+            InsightUi.Divider(4f);
 
             string selectedMonster = "None";
             if (monsterList != null && monsterList.Length > 0)
                 selectedMonster = monsterList[Mathf.Clamp(selectedMonsterIndex, 0, monsterList.Length - 1)];
 
-            GUILayout.BeginHorizontal(GUILayout.Height(32f));
+            InsightUi.BeginHorizontal(GUILayout.Height(32f));
 
-            GUILayout.BeginVertical(GUILayout.Width(145f));
+            InsightUi.BeginVertical(GUILayout.Width(145f));
             GUILayout.Label("SELECTED", roomTinyStyle, GUILayout.Height(13f));
             GUILayout.Label(selectedMonster, roomValueStyle, GUILayout.Height(18f));
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.FlexibleSpace();
 
@@ -6577,9 +5840,9 @@ namespace ContentWarning
                 }
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
-            UITheme.Divider(4f);
+            InsightUi.Divider(4f);
 
             DrawSpawnGrid(
                 monsterList,
@@ -6639,16 +5902,16 @@ namespace ContentWarning
                 }
             );
 
-            GUILayout.BeginHorizontal(GUILayout.Height(28f));
+            InsightUi.BeginHorizontal(GUILayout.Height(28f));
             DrawRoomMuted("Click an item to spawn it.");
             GUILayout.FlexibleSpace();
 
             if (DrawSpawnButton("Destroy All", 92f, 28f))
                 DestroyAllItems();
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
-            UITheme.Divider(4f);
+            InsightUi.Divider(4f);
 
             DrawSpawnGrid(
                 itemList,
@@ -6684,13 +5947,13 @@ namespace ContentWarning
                 null
             );
 
-            GUILayout.BeginHorizontal(GUILayout.Height(28f));
+            InsightUi.BeginHorizontal(GUILayout.Height(28f));
             DrawRoomMuted("Click = equip • Shift-click = give to everyone");
             GUILayout.FlexibleSpace();
             DrawRoomStat("DB", (hatNames?.Length ?? 0).ToString(), 60f);
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
-            UITheme.Divider(4f);
+            InsightUi.Divider(4f);
 
             DrawSpawnGrid(
                 hatNames,
@@ -6715,9 +5978,9 @@ namespace ContentWarning
                 }
             );
 
-            UITheme.Divider(4f);
+            InsightUi.Divider(4f);
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             if (DrawSpawnButton("Remove Mine", 96f))
                 RemoveHatFromPlayer(Player.localPlayer);
 
@@ -6735,7 +5998,7 @@ namespace ContentWarning
                 if (DrawSpawnButton("Restock Shop", 108f))
                     ForceRestockShopRPC();
             }
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             EndRoomCard();
         }
@@ -6946,8 +6209,8 @@ namespace ContentWarning
             fullPlayerInfoRect.width = 550;
             fullPlayerInfoRect.height = 650;
 
-            GUILayout.BeginVertical();
-            fullPlayerInfoScrollPos = UITheme.BeginScrollView(fullPlayerInfoScrollPos, GUILayout.Width(530), GUILayout.Height(580));
+            InsightUi.BeginVertical();
+            fullPlayerInfoScrollPos = InsightUi.BeginScrollView(fullPlayerInfoScrollPos, GUILayout.Width(530), GUILayout.Height(580));
 
             // Отображаем информацию с моноширинным шрифтом для сохранения форматирования
             GUIStyle monoStyle = new GUIStyle(GUI.skin.label);
@@ -6957,23 +6220,23 @@ namespace ContentWarning
 
             GUILayout.TextArea(currentFullPlayerInfo, monoStyle, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
 
-            UITheme.EndScrollView();
-            GUILayout.EndVertical();
+            InsightUi.EndScrollView();
+            InsightUi.EndVertical();
 
-            UITheme.Divider(3f);
+            InsightUi.Divider(3f);
 
             // Кнопки внизу
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("Copy"), 25f))
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("Copy"), 25f))
             {
                 GUIUtility.systemCopyBuffer = currentFullPlayerInfo;
                 Notification.Info("Info", "Copied!", NotificationDuration.sh);
             }
-            if (UITheme.DrawButton(T("Close"), 25f))
+            if (InsightUi.DrawButton(T("Close"), 25f))
             {
                 showFullPlayerInfo = false;
             }
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.DragWindow();
         }
@@ -7159,7 +6422,7 @@ namespace ContentWarning
         private float crashArmedUntil = -1f;
         private float crashArmedUntil1 = -1f;// "вооружение" кнопки Crash — требует повторного клика
         //
-        // Если используешь UITheme.NotifyWindowOpened() для анимации появления — вызови его там же,
+        // Если используешь InsightUi.NotifyWindowOpened() для анимации появления — вызови его там же,
         // где переключаешь RoomMenu на видимый (например, в методе, который открывает окно по хоткею).
 
         // ============================================================
@@ -7180,7 +6443,7 @@ namespace ContentWarning
         {
             if (roomCardStyle == null)
             {
-                roomCardStyle = new GUIStyle(UITheme.Window())
+                roomCardStyle = new GUIStyle(InsightUi.Window())
                 {
                     padding = new RectOffset(10, 10, 9, 9),
                     margin = new RectOffset(0, 0, 0, 0),
@@ -7191,38 +6454,38 @@ namespace ContentWarning
 
             if (roomMutedStyle == null)
             {
-                roomMutedStyle = new GUIStyle(UITheme.Label)
+                roomMutedStyle = new GUIStyle(InsightUi.Label)
                 {
                     fontSize = 10,
                     fontStyle = FontStyle.Normal,
                     padding = new RectOffset(0, 1, 0, 1),
                     margin = new RectOffset(0, 0, 0, 0)
                 };
-                roomMutedStyle.normal.textColor = UITheme.TextMuted;
+                roomMutedStyle.normal.textColor = InsightUi.TextMuted;
             }
 
             if (roomValueStyle == null)
             {
-                roomValueStyle = new GUIStyle(UITheme.Label)
+                roomValueStyle = new GUIStyle(InsightUi.Label)
                 {
                     fontSize = 13,
                     fontStyle = FontStyle.Bold,
                     padding = new RectOffset(0, 1, 0, 1),
                     margin = new RectOffset(0, 0, 0, 0)
                 };
-                roomValueStyle.normal.textColor = UITheme.TextHeader;
+                roomValueStyle.normal.textColor = InsightUi.TextHeader;
             }
 
             if (roomTinyStyle == null)
             {
-                roomTinyStyle = new GUIStyle(UITheme.Label)
+                roomTinyStyle = new GUIStyle(InsightUi.Label)
                 {
                     fontSize = 9,
                     fontStyle = FontStyle.Normal,
                     padding = new RectOffset(0, 0, 0, 0),
                     margin = new RectOffset(0, 0, 0, 0)
                 };
-                roomTinyStyle.normal.textColor = UITheme.TextMuted;
+                roomTinyStyle.normal.textColor = InsightUi.TextMuted;
             }
         }
 
@@ -7230,8 +6493,7 @@ namespace ContentWarning
         {
             EnsureRoomPanelStyles();
 
-            GUILayout.BeginVertical(roomCardStyle);
-            UITheme.SectionLabel(title, accent);
+            InsightUi.SectionLabel(title, accent);
 
             if (!string.IsNullOrEmpty(subtitle))
             {
@@ -7242,7 +6504,7 @@ namespace ContentWarning
 
         private void EndRoomCard()
         {
-            GUILayout.EndVertical();
+            InsightUi.EndSection();
             GUILayout.Space(7f);
         }
 
@@ -7250,10 +6512,10 @@ namespace ContentWarning
         {
             EnsureRoomPanelStyles();
 
-            GUILayout.BeginVertical(GUILayout.Width(width));
+            InsightUi.BeginVertical(GUILayout.Width(width));
             GUILayout.Label(caption.ToUpperInvariant(), roomTinyStyle, GUILayout.Height(14f));
             GUILayout.Label(value, roomValueStyle, GUILayout.Height(20f));
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
         }
 
         private void DrawRoomMuted(string text)
@@ -7264,7 +6526,7 @@ namespace ContentWarning
 
         private void DrawRoomDivider()
         {
-            UITheme.Divider(3f);
+            InsightUi.Divider(3f);
         }
 
 
@@ -7272,19 +6534,19 @@ namespace ContentWarning
         {
             bool isMaster = PhotonNetwork.IsMasterClient;
 
-            GUILayout.BeginHorizontal(GUILayout.Height(34f));
+            InsightUi.BeginHorizontal(GUILayout.Height(34f));
 
             for (int i = 0; i < roomTabNames.Length; i++)
             {
                 bool selected = selectedTab == i;
-                Color? accent = i == 0 ? UITheme.Accent : (Color?)null;
+                Color? accent = i == 0 ? InsightUi.Accent : (Color?)null;
 
                 if (i == 0)
                 {
-                    accent = UITheme.Accent;
+                    accent = InsightUi.Accent;
                 }
 
-                if (UITheme.DrawSidebarTab(roomTabNames[i], selected, 31f, accent))
+                if (InsightUi.DrawSidebarTab(roomTabNames[i], selected, 31f, accent))
                 {
                     if (selectedTab != i)
                     {
@@ -7297,15 +6559,15 @@ namespace ContentWarning
                     GUILayout.Space(3f);
             }
 
-            GUILayout.EndHorizontal();
-            UITheme.Divider(5f);
+            InsightUi.EndHorizontal();
+            InsightUi.Divider(5f);
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginVertical(GUILayout.ExpandWidth(true));
+            InsightUi.BeginHorizontal();
 
-            GUIStyle titleStyle = new GUIStyle(UITheme.Header)
+            GUIStyle titleStyle = new GUIStyle(InsightUi.Header)
             {
                 fontSize = 15,
                 fontStyle = FontStyle.Bold,
@@ -7313,18 +6575,18 @@ namespace ContentWarning
                 margin = new RectOffset(0, 0, 0, 0)
             };
 
-            GUIStyle subStyle = new GUIStyle(UITheme.Label)
+            GUIStyle subStyle = new GUIStyle(InsightUi.Label)
             {
                 fontSize = 10,
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0)
             };
-            subStyle.normal.textColor = UITheme.TextMuted;
+            subStyle.normal.textColor = InsightUi.TextMuted;
 
             GUILayout.Label(roomTabNames[selectedTab].ToUpperInvariant(), titleStyle);
             GUILayout.FlexibleSpace();
             GUILayout.Label(isMaster ? "HOST" : "CLIENT", subStyle);
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(2f);
 
@@ -7353,9 +6615,9 @@ namespace ContentWarning
                     break;
             }
 
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
         }
 
 
@@ -7376,7 +6638,7 @@ namespace ContentWarning
             {
                 BeginRoomCard("PLAYERS", "No players are currently available.");
                 DrawRoomMuted("The player list will appear here when the room is populated.");
-                if (UITheme.DrawButton(T("Refresh Players"), 28f))
+                if (InsightUi.DrawButton(T("Refresh Players"), 28f))
                 {
                     allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
                         .Where(p => p != null && !p.ai)
@@ -7394,13 +6656,13 @@ namespace ContentWarning
 
             BeginRoomCard("ROOM PLAYERS", "Select a player to open the full player panel.");
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             DrawRoomStat("Total", total.ToString(), 85f);
             DrawRoomStat("Alive", alive.ToString(), 85f);
             DrawRoomStat("Dead", dead.ToString(), 85f);
             GUILayout.FlexibleSpace();
 
-            if (UITheme.DrawButton(T("Refresh"), 27f))
+            if (InsightUi.DrawButton(T("Refresh"), 27f))
             {
                 allPlayers = UnityEngine.Object.FindObjectsOfType<Player>()
                     .Where(p => p != null && !p.ai)
@@ -7410,12 +6672,12 @@ namespace ContentWarning
                 Notification.Info("Players", "Refreshed!", NotificationDuration.sh);
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
 
             BeginRoomCard("PLAYER LIST");
 
-            playersInfoScrollPos = UITheme.BeginScrollView(
+            playersInfoScrollPos = InsightUi.BeginScrollView(
                 playersInfoScrollPos,
                 GUILayout.Height(315f)
             );
@@ -7433,17 +6695,17 @@ namespace ContentWarning
                 string tag = isLocal ? "  • LOCAL" : "";
                 string displayName = $"{state}   {playerName}{tag}";
 
-                if (UITheme.DrawSidebarTab(
+                if (InsightUi.DrawSidebarTab(
                     displayName,
                     false,
                     29f,
-                    isAlive ? UITheme.Accent : DangerAccent))
+                    isAlive ? InsightUi.Accent : DangerAccent))
                 {
                     ShowPlayerFullInfoInMenu(player);
                 }
             }
 
-            UITheme.EndScrollView();
+            InsightUi.EndScrollView();
             EndRoomCard();
         }
         // Для отображения полной информации в отдельном окне
@@ -7468,7 +6730,7 @@ namespace ContentWarning
                 "Session state, host information and game lifecycle."
             );
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             DrawRoomStat("Host", string.IsNullOrEmpty(hostName) ? "Unknown" : hostName, 155f);
             DrawRoomStat("Players", $"{playerCount}/{maxPlayers}", 95f);
             DrawRoomStat("State", isGameStarted ? "RUNNING" : "READY", 95f);
@@ -7476,20 +6738,20 @@ namespace ContentWarning
 
             if (isMaster)
             {
-                GUILayout.BeginVertical(GUILayout.Width(120f));
+                InsightUi.BeginVertical(GUILayout.Width(120f));
                 GUILayout.Label("PERMISSION", roomTinyStyle);
                 GUILayout.Label("HOST", roomValueStyle);
-                GUILayout.EndVertical();
+                InsightUi.EndVertical();
             }
             else
             {
-                GUILayout.BeginVertical(GUILayout.Width(120f));
+                InsightUi.BeginVertical(GUILayout.Width(120f));
                 GUILayout.Label("PERMISSION", roomTinyStyle);
                 GUILayout.Label("CLIENT", roomValueStyle);
-                GUILayout.EndVertical();
+                InsightUi.EndVertical();
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
 
             BeginRoomCard(
@@ -7501,10 +6763,10 @@ namespace ContentWarning
 
             GUI.enabled = isMaster;
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             GUILayout.FlexibleSpace();
 
-            if (UITheme.DrawButton(
+            if (InsightUi.DrawButton(
                 isGameStarted ? "Stop Game" : "Start Game",
                 30f))
             {
@@ -7515,7 +6777,7 @@ namespace ContentWarning
             }
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.enabled = true;
             EndRoomCard();
@@ -7526,12 +6788,12 @@ namespace ContentWarning
                 DangerAccent
             );
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+            InsightUi.BeginVertical(GUILayout.ExpandWidth(true));
             DrawRoomMuted("Disconnect all players from the current room.");
             bool armed = crashArmedUntil > Time.realtimeSinceStartup;
-            if (UITheme.DrawButton(armed ? "Confirm Disconnect" : "Disconnect All", 28f))
+            if (InsightUi.DrawButton(armed ? "Confirm Disconnect" : "Disconnect All", 28f))
             {
                 if (armed)
                 {
@@ -7546,14 +6808,14 @@ namespace ContentWarning
             }
             if (armed)
                 GUILayout.Label("Click again within 3 seconds.", roomTinyStyle);
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(8f);
 
-            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+            InsightUi.BeginVertical(GUILayout.ExpandWidth(true));
             DrawRoomMuted("Destroy the current room instance.");
             bool armed1 = crashArmedUntil1 > Time.realtimeSinceStartup;
-            if (UITheme.DrawButton(armed1 ? "Confirm Destroy" : "Destroy Room", 28f))
+            if (InsightUi.DrawButton(armed1 ? "Confirm Destroy" : "Destroy Room", 28f))
             {
                 if (armed1)
                 {
@@ -7568,9 +6830,9 @@ namespace ContentWarning
             }
             if (armed1)
                 GUILayout.Label("Click again within 3 seconds.", roomTinyStyle);
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
         }
 
@@ -7585,25 +6847,25 @@ namespace ContentWarning
                 "Adjust the local player's money balance."
             );
 
-            GUILayout.BeginHorizontal();
-            GUILayout.BeginVertical(GUILayout.Width(120f));
+            InsightUi.BeginHorizontal();
+            InsightUi.BeginVertical(GUILayout.Width(120f));
             GUILayout.Label("QUICK ADD", roomTinyStyle);
-            if (UITheme.DrawButton(T("+1,000"), 27f)) AddMoneyToPlayer(1000);
-            if (UITheme.DrawButton(T("+5,000"), 27f)) AddMoneyToPlayer(5000);
-            if (UITheme.DrawButton(T("+100,000"), 27f)) AddMoneyToPlayer(100000);
-            GUILayout.EndVertical();
+            if (InsightUi.DrawButton(T("+1,000"), 27f)) AddMoneyToPlayer(1000);
+            if (InsightUi.DrawButton(T("+5,000"), 27f)) AddMoneyToPlayer(5000);
+            if (InsightUi.DrawButton(T("+100,000"), 27f)) AddMoneyToPlayer(100000);
+            InsightUi.EndVertical();
 
             GUILayout.Space(8f);
 
-            GUILayout.BeginVertical(GUILayout.Width(120f));
+            InsightUi.BeginVertical(GUILayout.Width(120f));
             GUILayout.Label("QUICK REMOVE", roomTinyStyle);
-            if (UITheme.DrawButton(T("-1,000"), 27f)) RemoveMoneyToPlayer(1000);
-            if (UITheme.DrawButton(T("-5,000"), 27f)) RemoveMoneyToPlayer(5000);
-            if (UITheme.DrawButton(T("-100,000"), 27f)) RemoveMoneyToPlayer(100000);
-            GUILayout.EndVertical();
+            if (InsightUi.DrawButton(T("-1,000"), 27f)) RemoveMoneyToPlayer(1000);
+            if (InsightUi.DrawButton(T("-5,000"), 27f)) RemoveMoneyToPlayer(5000);
+            if (InsightUi.DrawButton(T("-100,000"), 27f)) RemoveMoneyToPlayer(100000);
+            InsightUi.EndVertical();
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
 
             int currentMC = 0;
@@ -7618,27 +6880,27 @@ namespace ContentWarning
                 "Meta-currency controls."
             );
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             DrawRoomStat("Current", $"{currentMC} MC", 110f);
             GUILayout.FlexibleSpace();
 
-            GUILayout.BeginVertical(GUILayout.Width(120f));
+            InsightUi.BeginVertical(GUILayout.Width(120f));
             GUILayout.Label("QUICK ADD", roomTinyStyle);
-            if (UITheme.DrawButton(T("+1,000"), 27f)) AddMetaCoins(1000);
-            if (UITheme.DrawButton(T("+5,000"), 27f)) AddMetaCoins(5000);
-            if (UITheme.DrawButton(T("+100,000"), 27f)) AddMetaCoins(100000);
-            GUILayout.EndVertical();
+            if (InsightUi.DrawButton(T("+1,000"), 27f)) AddMetaCoins(1000);
+            if (InsightUi.DrawButton(T("+5,000"), 27f)) AddMetaCoins(5000);
+            if (InsightUi.DrawButton(T("+100,000"), 27f)) AddMetaCoins(100000);
+            InsightUi.EndVertical();
 
             GUILayout.Space(8f);
 
-            GUILayout.BeginVertical(GUILayout.Width(120f));
+            InsightUi.BeginVertical(GUILayout.Width(120f));
             GUILayout.Label("QUICK REMOVE", roomTinyStyle);
-            if (UITheme.DrawButton(T("-1,000"), 27f)) RemoveMC(1000);
-            if (UITheme.DrawButton(T("-5,000"), 27f)) RemoveMC(5000);
-            if (UITheme.DrawButton(T("-100,000"), 27f)) RemoveMC(100000);
-            GUILayout.EndVertical();
+            if (InsightUi.DrawButton(T("-1,000"), 27f)) RemoveMC(1000);
+            if (InsightUi.DrawButton(T("-5,000"), 27f)) RemoveMC(5000);
+            if (InsightUi.DrawButton(T("-100,000"), 27f)) RemoveMC(100000);
+            InsightUi.EndVertical();
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
 
             BeginRoomCard(
@@ -7646,14 +6908,14 @@ namespace ContentWarning
                 "Persistent economy toggles."
             );
 
-            bool newPreventMoneyLoss = UITheme.DrawToggleButton(T("Prevent Money Loss"), disableRemoveMoney, 30f);
+            bool newPreventMoneyLoss = InsightUi.DrawToggleButton(T("Prevent Money Loss"), disableRemoveMoney, 30f);
             if (newPreventMoneyLoss != disableRemoveMoney)
             {
                 disableRemoveMoney = newPreventMoneyLoss; logger.LogInfo($"Prevent Money Loss: {(disableRemoveMoney ? "ON" : "OFF")}");
                 SyncGameplayProtection();
             }
             bool newPreventMCLoss =
-                  UITheme.DrawToggleButton(
+                  InsightUi.DrawToggleButton(
                   "Prevent MC Loss",
                   disableRemoveMC,
                   30f
@@ -7673,7 +6935,7 @@ namespace ContentWarning
 
 
             bool newFreeShop =
-                UITheme.DrawToggleButton(
+                InsightUi.DrawToggleButton(
                 "Free Shop",
                 freeShopItems,
                 30f
@@ -7706,7 +6968,7 @@ namespace ContentWarning
                 "Current run progression and quota timing."
             );
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             if (stats != null)
             {
@@ -7721,7 +6983,7 @@ namespace ContentWarning
             }
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
 
             BeginRoomCard(
@@ -7731,16 +6993,16 @@ namespace ContentWarning
 
             GUI.enabled = isMaster;
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("Next Day"), 28f))
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("Next Day"), 28f))
                 DayController.ForceNextDay();
 
-            if (UITheme.DrawButton(T("+5 Days"), 28f))
+            if (InsightUi.DrawButton(T("+5 Days"), 28f))
                 DayController.ForceNextDay(5);
 
-            if (UITheme.DrawButton(T("+10 Days"), 28f))
+            if (InsightUi.DrawButton(T("+10 Days"), 28f))
                 DayController.ForceNextDay(10);
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.enabled = true;
             EndRoomCard();
@@ -7749,41 +7011,41 @@ namespace ContentWarning
 
             GUI.enabled = isMaster;
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("-10"), 27f) && stats != null)
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("-10"), 27f) && stats != null)
             {
                 int newDay = Mathf.Max(1, stats.CurrentDay - 10);
                 stats.SetCurrentDay(newDay);
                 Notification.Info("Day", $"Day {newDay}", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton(T("-1"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("-1"), 27f) && stats != null)
             {
                 int newDay = Mathf.Max(1, stats.CurrentDay - 1);
                 stats.SetCurrentDay(newDay);
                 Notification.Info("Day", $"Day {newDay}", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton(T("+1"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("+1"), 27f) && stats != null)
             {
                 int newDay = stats.CurrentDay + 1;
                 stats.SetCurrentDay(newDay);
                 Notification.Info("Day", $"Day {newDay}", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton(T("+10"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("+10"), 27f) && stats != null)
             {
                 int newDay = stats.CurrentDay + 10;
                 stats.SetCurrentDay(newDay);
                 Notification.Info("Day", $"Day {newDay}", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton(T("Reset Day 1"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("Reset Day 1"), 27f) && stats != null)
             {
                 stats.SetCurrentDay(1);
                 Notification.Info("Day", "Reset to Day 1", NotificationDuration.med);
             }
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.enabled = true;
             EndRoomCard();
@@ -7797,32 +7059,32 @@ namespace ContentWarning
 
             GUI.enabled = isMaster;
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("-1 Day"), 27f))
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("-1 Day"), 27f))
                 DayController.DecreaseQuotaDays();
 
-            if (UITheme.DrawButton(T("+1 Day"), 27f))
+            if (InsightUi.DrawButton(T("+1 Day"), 27f))
                 DayController.IncreaseQuotaDays();
 
-            if (UITheme.DrawButton(T("+3 Days"), 27f))
+            if (InsightUi.DrawButton(T("+3 Days"), 27f))
                 DayController.AddQuotaDays(3);
 
-            if (UITheme.DrawButton(T("+7 Days"), 27f))
+            if (InsightUi.DrawButton(T("+7 Days"), 27f))
                 DayController.AddQuotaDays(7);
 
-            if (UITheme.DrawButton(T("Reset 3 Days"), 27f))
+            if (InsightUi.DrawButton(T("Reset 3 Days"), 27f))
                 DayController.ResetQuotaDays();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.enabled = true;
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("Show Status"), 27f))
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("Show Status"), 27f))
                 DayController.ShowQuotaStatus();
 
-            if (UITheme.DrawButton(T("Full Status"), 27f))
+            if (InsightUi.DrawButton(T("Full Status"), 27f))
                 DayController.ShowFullStatus();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             EndRoomCard();
         }
@@ -7853,30 +7115,30 @@ namespace ContentWarning
             BeginRoomCard("TIME OF DAY");
 
             // Один компактный ряд: статус + две кнопки.
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             GUILayout.FlexibleSpace();
 
-            GUILayout.BeginHorizontal(GUILayout.Width(310f));
+            InsightUi.BeginHorizontal(GUILayout.Width(310f));
 
-            GUILayout.BeginVertical(GUILayout.Width(86f));
+            InsightUi.BeginVertical(GUILayout.Width(86f));
             GUILayout.Label("CURRENT", roomTinyStyle, GUILayout.Height(13f));
             GUILayout.Label(currentTime, roomValueStyle, GUILayout.Height(19f));
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(6f);
 
-            if (UITheme.DrawButton(T("Morning"), 25f))
+            if (InsightUi.DrawButton(T("Morning"), 25f))
                 SetTimeOfDay("Morning");
 
             GUILayout.Space(4f);
 
-            if (UITheme.DrawButton(T("Evening"), 25f))
+            if (InsightUi.DrawButton(T("Evening"), 25f))
                 SetTimeOfDay("Evening");
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
 
             var stats = SurfaceNetworkHandler.RoomStats;
@@ -7887,35 +7149,35 @@ namespace ContentWarning
             );
 
             // Компактный фиксированный toolbar — ничего не растягивается до края меню.
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             GUILayout.FlexibleSpace();
 
-            GUILayout.BeginHorizontal(GUILayout.Width(360f));
+            InsightUi.BeginHorizontal(GUILayout.Width(360f));
 
-            GUILayout.BeginVertical(GUILayout.Width(76f));
+            InsightUi.BeginVertical(GUILayout.Width(76f));
             GUILayout.Label("CURRENT", roomTinyStyle, GUILayout.Height(13f));
             GUILayout.Label(
                 stats != null ? stats.CurrentDay.ToString() : "—",
                 roomValueStyle,
                 GUILayout.Height(19f)
             );
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(6f);
 
-            GUILayout.BeginVertical(GUILayout.Width(76f));
+            InsightUi.BeginVertical(GUILayout.Width(76f));
             GUILayout.Label("LEFT", roomTinyStyle, GUILayout.Height(13f));
             GUILayout.Label(
                 stats != null ? stats.GetDaysLeft().ToString() : "—",
                 roomValueStyle,
                 GUILayout.Height(19f)
             );
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(8f);
 
-            GUILayout.BeginVertical(GUILayout.Width(44f));
-            if (UITheme.DrawButton(T("−1"), 25f))
+            InsightUi.BeginVertical(GUILayout.Width(44f));
+            if (InsightUi.DrawButton(T("−1"), 25f))
             {
                 if (isMaster && stats != null)
                 {
@@ -7928,36 +7190,36 @@ namespace ContentWarning
                     Notification.Info("Day", "Only host!", NotificationDuration.med);
                 }
             }
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(4f);
 
-            GUILayout.BeginVertical(GUILayout.Width(44f));
-            if (UITheme.DrawButton(T("+1"), 25f))
+            InsightUi.BeginVertical(GUILayout.Width(44f));
+            if (InsightUi.DrawButton(T("+1"), 25f))
             {
                 if (isMaster)
                     ForceNextDay();
                 else
                     Notification.Info("Day", "Only host!", NotificationDuration.med);
             }
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(4f);
 
-            GUILayout.BeginVertical(GUILayout.Width(44f));
-            if (UITheme.DrawButton(T("+5"), 25f))
+            InsightUi.BeginVertical(GUILayout.Width(44f));
+            if (InsightUi.DrawButton(T("+5"), 25f))
             {
                 if (isMaster)
                     ForceNextDay(5);
                 else
                     Notification.Info("Day", "Only host!", NotificationDuration.med);
             }
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
             GUILayout.Space(4f);
 
-            GUILayout.BeginVertical(GUILayout.Width(58f));
-            if (UITheme.DrawButton(T("Reset"), 25f))
+            InsightUi.BeginVertical(GUILayout.Width(58f));
+            if (InsightUi.DrawButton(T("Reset"), 25f))
             {
                 if (isMaster && stats != null)
                 {
@@ -7969,12 +7231,12 @@ namespace ContentWarning
                     Notification.Info("Day", "Only host!", NotificationDuration.med);
                 }
             }
-            GUILayout.EndVertical();
+            InsightUi.EndVertical();
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
 
             string currentLevel = GetCurrentLevelName();
@@ -7984,17 +7246,17 @@ namespace ContentWarning
                 $"Current: {currentLevel}"
             );
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             for (int i = 0; i < levelNames.Length; i++)
             {
-                if (UITheme.DrawButton(levelNames[i], 27f))
+                if (InsightUi.DrawButton(levelNames[i], 27f))
                 {
                     selectedLevel = i;
                     SetLevel(i);
                     logger.LogInfo($"Выбран уровень: {levelSceneNames[i]}");
                 }
             }
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
 
             BeginRoomCard(
@@ -8002,16 +7264,16 @@ namespace ContentWarning
                 $"{DivingBellController.GetBellStatus()}  •  {DivingBellController.GetDoorStatus()}"
             );
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
-            if (UITheme.DrawButton(T("Press Button"), 28f))
+            if (InsightUi.DrawButton(T("Press Button"), 28f))
             {
                 DivingBellController.PressButton();
                 if (!isMaster)
                     Notification.Info("Insightware", "You must be the lobby host.", NotificationDuration.med);
             }
 
-            if (UITheme.DrawButton(T("Teleport"), 28f))
+            if (InsightUi.DrawButton(T("Teleport"), 28f))
             {
                 TeleportSelfToDome();
                 if (!isMaster)
@@ -8020,27 +7282,27 @@ namespace ContentWarning
 
             if (DivingBellController.IsDoorOpen())
             {
-                if (UITheme.DrawButton(T("Close Door"), 28f))
+                if (InsightUi.DrawButton(T("Close Door"), 28f))
                     DivingBellController.CloseDoor();
             }
             else
             {
-                if (UITheme.DrawButton(T("Open Door"), 28f))
+                if (InsightUi.DrawButton(T("Open Door"), 28f))
                     DivingBellController.OpenDoor();
             }
 
             if (DivingBellController.IsDoorLocked())
             {
-                if (UITheme.DrawButton(T("Unlock"), 28f))
+                if (InsightUi.DrawButton(T("Unlock"), 28f))
                     DivingBellController.UnlockDoor();
             }
             else
             {
-                if (UITheme.DrawButton(T("Lock"), 28f))
+                if (InsightUi.DrawButton(T("Lock"), 28f))
                     DivingBellController.LockDoor();
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
         }
 
@@ -8060,7 +7322,7 @@ namespace ContentWarning
                 "Instantly complete the current quest objective."
             );
 
-            if (UITheme.DrawButton(T("Complete Quest"), 30f))
+            if (InsightUi.DrawButton(T("Complete Quest"), 30f))
             {
                 ViewsController.CompleteQuest();
             }
@@ -8072,30 +7334,30 @@ namespace ContentWarning
                 "Current quota versus target quota."
             );
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
             DrawRoomStat("Current", currentQuota.ToString(), 100f);
             DrawRoomStat("Target", targetQuota.ToString(), 100f);
             GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUILayout.Space(5f);
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("-100"), 27f) && stats != null)
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("-100"), 27f) && stats != null)
                 SetQuotaValue(Mathf.Max(0, currentQuota - 100));
 
-            if (UITheme.DrawButton(T("+100"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("+100"), 27f) && stats != null)
                 SetQuotaValue(currentQuota + 100);
 
-            if (UITheme.DrawButton(T("+500"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("+500"), 27f) && stats != null)
                 SetQuotaValue(currentQuota + 500);
 
-            if (UITheme.DrawButton(T("+1000"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("+1000"), 27f) && stats != null)
                 SetQuotaValue(currentQuota + 1000);
 
-            if (UITheme.DrawButton(T("Reset"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("Reset"), 27f) && stats != null)
                 SetQuotaValue(0);
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             EndRoomCard();
 
@@ -8104,26 +7366,26 @@ namespace ContentWarning
                 "Adjust the target required for the current cycle."
             );
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("-100"), 27f) && stats != null)
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("-100"), 27f) && stats != null)
                 SetTargetQuotaValue(Mathf.Max(0, targetQuota - 100));
 
-            if (UITheme.DrawButton(T("+100"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("+100"), 27f) && stats != null)
                 SetTargetQuotaValue(targetQuota + 100);
 
-            if (UITheme.DrawButton(T("+500"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("+500"), 27f) && stats != null)
                 SetTargetQuotaValue(targetQuota + 500);
 
-            if (UITheme.DrawButton(T("+1000"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("+1000"), 27f) && stats != null)
                 SetTargetQuotaValue(targetQuota + 1000);
 
-            if (UITheme.DrawButton(T("Recalculate"), 27f) && stats != null)
+            if (InsightUi.DrawButton(T("Recalculate"), 27f) && stats != null)
             {
                 stats.CalculateNewQuota(true);
                 ForceUpdateStats();
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
             EndRoomCard();
         }
 
@@ -8143,13 +7405,13 @@ namespace ContentWarning
                 string visibility = room.IsVisible ? "VISIBLE" : "HIDDEN";
                 string roomName = string.IsNullOrEmpty(room.Name) ? "Unknown" : room.Name;
 
-                GUILayout.BeginHorizontal();
+                InsightUi.BeginHorizontal();
                 DrawRoomStat("Name", roomName, 150f);
                 DrawRoomStat("Access", access, 90f);
                 DrawRoomStat("Visibility", visibility, 90f);
                 DrawRoomStat("Players", $"{room.PlayerCount}/{room.MaxPlayers}", 95f);
                 GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
+                InsightUi.EndHorizontal();
             }
 
             EndRoomCard();
@@ -8161,11 +7423,11 @@ namespace ContentWarning
 
             GUI.enabled = IsMaster;
 
-            GUILayout.BeginHorizontal();
+            InsightUi.BeginHorizontal();
 
             if (PhotonNetwork.CurrentRoom != null && PhotonNetwork.CurrentRoom.IsOpen)
             {
-                if (UITheme.DrawButton(T("Lock Room"), 28f))
+                if (InsightUi.DrawButton(T("Lock Room"), 28f))
                 {
                     PhotonNetwork.CurrentRoom.IsOpen = false;
                     PhotonNetwork.CurrentRoom.IsVisible = false;
@@ -8174,7 +7436,7 @@ namespace ContentWarning
             }
             else
             {
-                if (UITheme.DrawButton(T("Unlock Room"), 28f))
+                if (InsightUi.DrawButton(T("Unlock Room"), 28f))
                 {
                     PhotonNetwork.CurrentRoom.IsOpen = true;
                     PhotonNetwork.CurrentRoom.IsVisible = true;
@@ -8184,19 +7446,19 @@ namespace ContentWarning
 
             if (PhotonNetwork.CurrentRoom != null && PhotonNetwork.CurrentRoom.IsVisible)
             {
-                if (UITheme.DrawButton(T("Hide Room"), 28f))
+                if (InsightUi.DrawButton(T("Hide Room"), 28f))
                     PhotonNetwork.CurrentRoom.IsVisible = false;
             }
             else
             {
-                if (UITheme.DrawButton(T("Show Room"), 28f))
+                if (InsightUi.DrawButton(T("Show Room"), 28f))
                 {
                     if (PhotonNetwork.CurrentRoom != null)
                         PhotonNetwork.CurrentRoom.IsVisible = true;
                 }
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.enabled = true;
             EndRoomCard();
@@ -8208,26 +7470,26 @@ namespace ContentWarning
 
             GUI.enabled = IsMaster;
 
-            GUILayout.BeginHorizontal();
-            if (UITheme.DrawButton(T("1 Player"), 28f) && room != null)
+            InsightUi.BeginHorizontal();
+            if (InsightUi.DrawButton(T("1 Player"), 28f) && room != null)
             {
                 room.MaxPlayers = 1;
                 Notification.Info("Room", "Max players set to 1!", NotificationDuration.ssh);
             }
 
-            if (UITheme.DrawButton(T("4 Players"), 28f) && room != null)
+            if (InsightUi.DrawButton(T("4 Players"), 28f) && room != null)
                 room.MaxPlayers = 4;
 
-            if (UITheme.DrawButton(T("10 Players"), 28f) && room != null)
+            if (InsightUi.DrawButton(T("10 Players"), 28f) && room != null)
                 room.MaxPlayers = 10;
 
-            if (UITheme.DrawButton(T("20 Players"), 28f) && room != null)
+            if (InsightUi.DrawButton(T("20 Players"), 28f) && room != null)
             {
                 room.MaxPlayers = 20;
                 Notification.Info("Room", "Max players set to 20!", NotificationDuration.ssh);
             }
 
-            GUILayout.EndHorizontal();
+            InsightUi.EndHorizontal();
 
             GUI.enabled = true;
             EndRoomCard();
@@ -8239,7 +7501,7 @@ namespace ContentWarning
 
             GUI.enabled = IsMaster;
 
-            if (UITheme.DrawButton(T("Generate New Room Name"), 29f) && room != null)
+            if (InsightUi.DrawButton(T("Generate New Room Name"), 29f) && room != null)
             {
                 string newName = "CRASHED_" + UnityEngine.Random.Range(0, 99999).ToString();
                 LobbyController.ChangeRoomName(newName);
@@ -10684,20 +9946,21 @@ namespace ContentWarning
             // ============================================================
             //  ГОРЯЧАЯ КЛАВИША МЕНЮ — открыть/закрыть единое меню
             // ============================================================
-            if (!waitingForMenuKey && Input.GetKeyDown(menuToggleKey))
+            if (iwMenu != null)
+            {
+                iwMenu.ToggleKey = menuToggleKey;
+                iwMenu.Update();   // animation timing (HandleToggleKey = false)
+            }
+
+            if (licenseAuth != null && !licenseAuth.IsAuthorized)
+            {
+                if (iwMenu != null && iwMenu.IsVisible)
+                    iwMenu.HideImmediately();
+            }
+            else if (!waitingForMenuKey && Input.GetKeyDown(menuToggleKey))
             {
                 MenuOpen = !MenuOpen;
-
-                if (MenuOpen)
-                {
-                    UITheme.NotifyWindowOpened();
-                    logger.LogInfo($"Меню открыто (вкладка: {mainTabNames[activeTab]})");
-                }
-                else
-                {
-                    UITheme.NotifyWindowClosed();
-                    logger.LogInfo("Меню закрыто");
-                }
+                logger.LogInfo(MenuOpen ? "Меню открыто" : "Меню закрыто");
             }
 
             // ============================================================
